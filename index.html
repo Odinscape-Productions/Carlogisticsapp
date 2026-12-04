@@ -6,9 +6,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Relay Dispatch</title>
 <style>
-:root{font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:#17243a;background:#edf1f5;--navy:#101d31;--blue:#1658dc;--muted:#56667a;--line:#e1e7ef}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #45aafa;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:36px;letter-spacing:-1.6px;line-height:1.12}h2{font-size:20px;letter-spacing:-.4px}h3{font-size:15px}small,.muted{color:var(--muted)}small{display:block;font-size:13px}.brand{display:flex;gap:11px;align-items:center;font-size:21px;font-weight:750;letter-spacing:-.5px}.mark{display:grid;place-items:center;width:38px;height:38px;background:#3476fa;color:white;border-radius:11px;font-weight:900}.primary,.soft,.nav,.link{border:0;border-radius:9px;padding:10px 14px;font-weight:650}.primary{background:var(--blue);color:white}.primary:hover{background:#1049b9}.soft{background:#eaf0fa;color:#173c78}.soft:hover{background:#dbe7fa}.link{background:transparent;color:#1653c5;padding:6px 0;text-align:left}.login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr)}.hero{background:#101d31;color:#f5f8ff;display:flex;flex-direction:column;padding:clamp(30px,6vw,88px);justify-content:space-between;min-height:620px;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;width:500px;height:500px;right:-185px;bottom:-170px;border:1px solid #25467b;border-radius:50%;box-shadow:0 0 0 45px #142642,0 0 0 90px #14243d,0 0 0 135px #132239;pointer-events:none}.hero>*{z-index:1}.hero h1{font-size:clamp(48px,7vw,100px);max-width:690px;letter-spacing:-.06em}.hero p{color:#b7c9e7;max-width:390px;margin-top:20px;font-size:18px}.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.16em;font-weight:750;color:#526580}.hero .eyebrow{color:#8db4ff;margin-bottom:14px}.loginPane{display:grid;place-items:center;padding:35px;background:#f8fafd}.loginForm{width:min(100%,390px)}.loginForm h2{font-size:30px;margin-bottom:8px}.form{display:grid;gap:12px;margin-top:16px}.form label{display:grid;gap:5px;font-weight:600}.form :is(input,select,textarea),.filter{width:100%;padding:10px 11px;border:1px solid #cbd6e5;border-radius:8px;background:#fff;color:#17243a;min-width:0}.form textarea{resize:vertical}.demo,.notice{background:#eaf1ff;border-radius:10px;padding:13px;color:#274469;font-size:13px;margin-top:17px}.demo button{margin-right:8px}.error{color:#a9252b}.app{display:grid;grid-template-columns:226px minmax(0,1fr);min-height:100vh}.side{background:var(--navy);color:#f3f7ff;padding:25px 16px;display:flex;flex-direction:column;gap:10px}.side .brand{margin:0 0 30px 5px}.side .eyebrow{color:#9eacc3;margin:9px 10px}.side .nav{text-align:left;background:transparent;color:#c5d2ea;display:flex;gap:12px;align-items:center}.side .nav:hover,.side .nav[aria-current]{background:#233b61;color:white}.side .end{margin-top:auto}.main{min-width:0}.top{display:flex;justify-content:space-between;align-items:center;background:#fff;border-bottom:1px solid var(--line);padding:14px clamp(14px,3vw,38px);gap:15px}.topright,.actions,.toolbar,.panelhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.topright{justify-content:flex-end}.avatar{display:inline-grid;place-items:center;width:34px;height:34px;background:#e8effe;color:#1a4cb0;border-radius:50%;font-weight:750;font-size:12px}.wrap{padding:28px clamp(14px,3vw,38px) 42px;max-width:1550px;margin:auto}.intro{display:flex;align-items:end;justify-content:space-between;gap:14px;margin-bottom:20px}.intro p{margin-top:7px}.label{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.1em;color:#496181;margin-bottom:7px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:21px 0}.card,.panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #10234706}.card{padding:16px}.metric{font-size:32px;line-height:1.1;margin:6px 0;font-weight:760;letter-spacing:-1px}.tile{font-size:14px;font-weight:620}.split{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(260px,1fr);gap:15px;margin-bottom:15px}.panelhead{padding:15px 17px;justify-content:space-between}.panelbody{padding:0 17px 16px}.panelbody:has(.event){padding-bottom:4px}.pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border-radius:24px;padding:4px 9px;background:#edf1f6;color:#455674;font-size:12px;font-weight:700}.blue{background:#e8efff;color:#194dbd}.green{background:#ddf5e9;color:#106547}.amber{background:#fff0d3;color:#80500b}.red{background:#ffe7e6;color:#a23032}.event{padding:12px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px}.event:last-child{border-bottom:0}.event .avatar{flex:none}.event small{margin-top:3px}.event button{margin-top:3px}.map{height:260px;overflow:hidden;background:#e8edf0;position:relative;border-top:1px solid var(--line);border-radius:0 0 13px 13px}.map canvas{width:100%;height:100%;display:block}.pin{position:absolute;transform:translate(-50%,-50%);width:31px;height:31px;border-radius:50%;border:3px solid white;background:#1d62e6;box-shadow:0 2px 7px #12244977;color:white;font-size:10px;font-weight:800}.pin.amber{background:#a56a13}.legend{position:absolute;bottom:9px;left:10px;background:#fff;padding:5px 8px;border-radius:6px;font-size:11px;color:#43556c}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:12px 16px;border-top:1px solid var(--line);white-space:nowrap}th{background:#f6f8fb;font-size:12px;color:#53647b;text-transform:uppercase;letter-spacing:.05em}td small{padding-top:3px}.toolbar input{width:180px}.toolbar select{width:auto}.jobs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.jobcard{padding:17px}.jobcard .actions{margin-top:14px}.jobcard h2{margin:5px 0 10px}.jobcard p{margin:5px 0}.callout{margin-bottom:15px;padding:11px 14px;background:#e1ecfc;border-radius:9px;color:#294b77}.empty{padding:16px;color:#56667a}.chat{display:grid;gap:10px;margin:13px 0;max-height:300px;overflow:auto}.msg{padding:10px 12px;border-radius:10px;background:#edf2f9;max-width:89%;overflow-wrap:anywhere}.msg.mine{justify-self:end;background:#e0ebff}.photos{display:flex;gap:10px;flex-wrap:wrap}.photos a{color:#174ea9}.photos img{display:block;object-fit:cover;width:110px;height:76px;border-radius:8px}dialog{border:1px solid var(--line);border-radius:16px;box-shadow:0 15px 70px #101d3160;width:min(550px,calc(100vw - 26px));max-height:90vh;color:#17243a;padding:20px}dialog::backdrop{background:#0d183580}dialog .panelhead{padding:0 0 8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:11px}.toast{position:fixed;bottom:16px;right:16px;background:#101d31;color:white;border-radius:9px;padding:10px 14px;z-index:2}.toast:empty{display:none}
+:root{font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:#17243a;background:#edf1f5;--navy:#101d31;--blue:#1658dc;--muted:#56667a;--line:#e1e7ef}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #45aafa;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:36px;letter-spacing:-1.6px;line-height:1.12}h2{font-size:20px;letter-spacing:-.4px}h3{font-size:15px}small,.muted{color:var(--muted)}small{display:block;font-size:13px}.brand{display:flex;gap:11px;align-items:center;font-size:21px;font-weight:750;letter-spacing:-.5px}.mark{display:grid;place-items:center;width:38px;height:38px;background:#3476fa;color:white;border-radius:11px;font-weight:900}.primary,.soft,.nav,.link{border:0;border-radius:9px;padding:10px 14px;font-weight:650}.primary{background:var(--blue);color:white}.primary:hover{background:#1049b9}.soft{background:#eaf0fa;color:#173c78}.soft:hover{background:#dbe7fa}.link{background:transparent;color:#1653c5;padding:6px 0;text-align:left}.login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr)}.hero{background:#101d31;color:#f5f8ff;display:flex;flex-direction:column;padding:clamp(30px,6vw,88px);justify-content:space-between;min-height:620px;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;width:500px;height:500px;right:-185px;bottom:-170px;border:1px solid #25467b;border-radius:50%;box-shadow:0 0 0 45px #142642,0 0 0 90px #14243d,0 0 0 135px #132239;pointer-events:none}.hero>*{z-index:1}.hero h1{font-size:clamp(48px,7vw,100px);max-width:690px;letter-spacing:-.06em}.hero p{color:#b7c9e7;max-width:390px;margin-top:20px;font-size:18px}.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.16em;font-weight:750;color:#526580}.hero .eyebrow{color:#8db4ff;margin-bottom:14px}.loginPane{display:grid;place-items:center;padding:35px;background:#f8fafd}.loginForm{width:min(100%,390px)}.loginForm h2{font-size:30px;margin-bottom:8px}.form{display:grid;gap:12px;margin-top:16px}.form label{display:grid;gap:5px;font-weight:600}.form :is(input,select,textarea),.filter{width:100%;padding:10px 11px;border:1px solid #cbd6e5;border-radius:8px;background:#fff;color:#17243a;min-width:0}.form textarea{resize:vertical}.demo,.notice{background:#eaf1ff;border-radius:10px;padding:13px;color:#274469;font-size:13px;margin-top:17px}.demo button{margin-right:8px}.error{color:#a9252b}.app{display:grid;grid-template-columns:226px minmax(0,1fr);min-height:100vh}.side{background:var(--navy);color:#f3f7ff;padding:25px 16px;display:flex;flex-direction:column;gap:10px}.side .brand{margin:0 0 30px 5px}.side .eyebrow{color:#9eacc3;margin:9px 10px}.side .nav{text-align:left;background:transparent;color:#c5d2ea;display:flex;gap:12px;align-items:center}.side .nav:hover,.side .nav[aria-current]{background:#233b61;color:white}.side .end{margin-top:auto}.main{min-width:0}.top{display:flex;justify-content:space-between;align-items:center;background:#fff;border-bottom:1px solid var(--line);padding:14px clamp(14px,3vw,38px);gap:15px}.topright,.actions,.toolbar,.panelhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.topright{justify-content:flex-end}.avatar{display:inline-grid;place-items:center;width:34px;height:34px;background:#e8effe;color:#1a4cb0;border-radius:50%;font-weight:750;font-size:12px}.wrap{padding:28px clamp(14px,3vw,38px) 42px;max-width:1550px;margin:auto}.intro{display:flex;align-items:end;justify-content:space-between;gap:14px;margin-bottom:20px}.intro p{margin-top:7px}.label{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.1em;color:#496181;margin-bottom:7px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:21px 0}.card,.panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #10234706}.card{padding:16px}.metric{font-size:32px;line-height:1.1;margin:6px 0;font-weight:760;letter-spacing:-1px}.tile{font-size:14px;font-weight:620}.split{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(260px,1fr);gap:15px;margin-bottom:15px}.panelhead{padding:15px 17px;justify-content:space-between}.panelbody{padding:0 17px 16px}.panelbody:has(.event){padding-bottom:4px}.pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border-radius:24px;padding:4px 9px;background:#edf1f6;color:#455674;font-size:12px;font-weight:700}.blue{background:#e8efff;color:#194dbd}.green{background:#ddf5e9;color:#106547}.amber{background:#fff0d3;color:#80500b}.red{background:#ffe7e6;color:#a23032}.event{padding:12px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px}.event:last-child{border-bottom:0}.event .avatar{flex:none}.event small{margin-top:3px}.event button{margin-top:3px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:12px 16px;border-top:1px solid var(--line);white-space:nowrap}th{background:#f6f8fb;font-size:12px;color:#53647b;text-transform:uppercase;letter-spacing:.05em}td small{padding-top:3px}.toolbar input{width:180px}.toolbar select{width:auto}.jobs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.jobcard{padding:17px}.jobcard .actions{margin-top:14px}.jobcard h2{margin:5px 0 10px}.jobcard p{margin:5px 0}.callout{margin-bottom:15px;padding:11px 14px;background:#e1ecfc;border-radius:9px;color:#294b77}.empty{padding:16px;color:#56667a}.chat{display:grid;gap:10px;margin:13px 0;max-height:300px;overflow:auto}.msg{padding:10px 12px;border-radius:10px;background:#edf2f9;max-width:89%;overflow-wrap:anywhere}.msg.mine{justify-self:end;background:#e0ebff}.photos{display:flex;gap:10px;flex-wrap:wrap}.photos a{color:#174ea9}.photos img{display:block;object-fit:cover;width:110px;height:76px;border-radius:8px}dialog{border:1px solid var(--line);border-radius:16px;box-shadow:0 15px 70px #101d3160;width:min(550px,calc(100vw - 26px));max-height:90vh;color:#17243a;padding:20px}dialog::backdrop{background:#0d183580}dialog .panelhead{padding:0 0 8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:11px}.toast{position:fixed;bottom:16px;right:16px;background:#101d31;color:white;border-radius:9px;padding:10px 14px;z-index:2}.toast:empty{display:none}
 @media(max-width:1050px){.app{grid-template-columns:175px minmax(0,1fr)}.side{padding:22px 11px}.split{grid-template-columns:minmax(0,1.35fr) minmax(225px,1fr)}th,td{padding:10px}}
-@media(max-width:750px){.login{grid-template-columns:1fr}.hero{min-height:255px;gap:23px;padding:25px}.hero h1{font-size:47px}.hero p{font-size:15px;margin-top:8px}.hero>small{display:none}.loginPane{padding:25px 18px}.app{display:block}.side{flex-direction:row;align-items:center;overflow:auto;padding:8px;gap:4px}.side .brand{margin:0 6px 0 0}.side .brand span:last-child,.side .eyebrow,.side .end{display:none}.side .nav{flex:none;padding:8px;font-size:13px}.side .nav span{display:none}.top{padding:9px 12px;font-size:13px}.wrap{padding:18px 12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.split,.jobs{grid-template-columns:1fr}.intro{align-items:center}.intro h1{font-size:29px}.panelhead{padding:12px}.topright .avatar{display:none}.map{height:230px}}
+@media(max-width:750px){.login{grid-template-columns:1fr}.hero{min-height:255px;gap:23px;padding:25px}.hero h1{font-size:47px}.hero p{font-size:15px;margin-top:8px}.hero>small{display:none}.loginPane{padding:25px 18px}.app{display:block}.side{flex-direction:row;align-items:center;overflow:auto;padding:8px;gap:4px}.side .brand{margin:0 6px 0 0}.side .brand span:last-child,.side .eyebrow,.side .end{display:none}.side .nav{flex:none;padding:8px;font-size:13px}.side .nav span{display:none}.top{padding:9px 12px;font-size:13px}.wrap{padding:18px 12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.split,.jobs{grid-template-columns:1fr}.intro{align-items:center}.intro h1{font-size:29px}.panelhead{padding:12px}.topright .avatar{display:none}}
+.arrival{min-width:0}.arrival .panelhead{align-items:center}.arrivalhead,.arrivalrow{display:grid;grid-template-columns:minmax(100px,1.05fr) minmax(100px,1.1fr) minmax(82px,.9fr) 42px;align-items:center;gap:9px;padding:11px 13px}.arrivalrow{border-top:1px solid #2d405a;min-height:62px}.arrivalhead{font-size:10px;font-weight:750;letter-spacing:.095em;text-transform:uppercase;color:#bac9de}.arrivals{background:#142339;color:#f5f8ff;border-radius:0 0 13px 13px;overflow:hidden}.arrivals small{color:#b9c8dc}.arrivalrow .location{font-weight:750;color:#ffd78f;overflow-wrap:anywhere}.arrivalrow .due{font:700 15px/1.3 Consolas,monospace;white-space:nowrap}.arrivals .link{color:#c0d7ff;font-size:12px;padding:4px 0}.arrivals .empty{color:#c4d1e2}.arrival .pill{white-space:normal}.save-feedback{color:#a9252b;font-size:13px}.save-feedback:empty{display:none}dialog .save-feedback:not(:empty){margin-top:8px}.notice{margin-top:0}.arrivals .full-only{display:none}.arrival.full .arrivalhead,.arrival.full .arrivalrow{grid-template-columns:minmax(125px,1fr) minmax(125px,1fr) minmax(105px,1fr) minmax(78px,.65fr) 45px}.arrival.full .full-only{display:block}@media(max-width:520px){.arrival.full .arrivalhead,.arrival.full .arrivalrow,.arrivalhead,.arrivalrow{grid-template-columns:minmax(74px,1fr) minmax(78px,1.1fr) minmax(68px,.85fr) 33px;gap:5px;padding:10px 9px}.arrival.full .full-only{display:none}.arrival .pill{font-size:11px;padding:3px 5px}.arrivalrow small{font-size:11px}}
 </style>
 <body>
 <div id="root"></div><dialog id="modal" aria-labelledby="modal-title"></dialog><div id="toast" class="toast" role="status"></div>
@@ -28,14 +29,24 @@ const seed = {
     {id:'taylor',name:'Taylor Reed',login:'taylor',password:'relay-demo',role:'driver',active:true},
     {id:'sam',name:'Sam Hayes',login:'sam',password:'relay-demo',role:'driver',active:true}
   ], jobs:[
-    {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',driver:'jamie',step:3,pos:[44,44],age:1,check:'',issue:''},
-    {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',driver:'taylor',step:2,pos:[36,68],age:7,check:'Waiting at collection',issue:'Collection contact has asked for a callback.'},
-    {id:'RL-1044',car:'Audi A4 Avant',plate:'DEMO 044',from:'Wakefield',to:'Harrogate',pick:'12:15',due:'15:00',driver:'sam',step:1,pos:[61,57],age:2,check:'',issue:''},
+    {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',driver:'jamie',step:3,location:'Pontefract',check:'',issue:''},
+    {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',driver:'taylor',step:2,location:'Sheffield',check:'Waiting at collection',issue:'Collection contact has asked for a callback.'},
+    {id:'RL-1044',car:'Audi A4 Avant',plate:'DEMO 044',from:'Wakefield',to:'Harrogate',pick:'12:15',due:'15:00',driver:'sam',step:1,location:'Outwood',check:'',issue:''},
     {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',driver:'jamie',step:0,check:'',issue:''},
     {id:'RL-1041',car:'MINI Cooper',plate:'DEMO 041',from:'Leeds',to:'Wakefield',pick:'08:30',due:'11:15',driver:'sam',step:4,check:'',issue:''}
   ], threads:{'RL-1043':{request:true,owner:'',messages:[{by:'Taylor Reed',text:'I am parked at collection. Could someone follow up with the collection contact?'}]}}
 };
-function load() {try{return JSON.parse(localStorage.getItem(key)) || structuredClone(seed)}catch{return structuredClone(seed)}}
+function load() {
+  let saved;
+  try { saved=JSON.parse(localStorage.getItem(key)) } catch {}
+  const data=saved||structuredClone(seed);
+  for(const job of data.jobs){
+    if(job.pos&&!job.location)job.location=seed.jobs.find(sample=>sample.id===job.id)?.location||'';
+    delete job.pos;
+    delete job.age;
+  }
+  return data;
+}
 let db=load(), user=null, page='overview', query='', filter='', toastTimer;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const name=id=>db.users.find(person=>person.id===id)?.name||'Unassigned';
@@ -52,14 +63,13 @@ function save(){try{localStorage.setItem(key,JSON.stringify(db));return true}cat
 function login(error=''){
   root.innerHTML='<main class="login"><section class="hero">'+brand+'<div><div class="eyebrow">Vehicle movements</div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><small style="color:#afc4e4">Dispatch workspace · demonstration</small></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">Open the office dashboard or your driver workspace.</p><form class="form" id="login"><label>Demo username<input name="login" required autocomplete="off"></label><label>Demo password<input name="password" type="password" required autocomplete="off"></label><p role="alert" class="error">'+esc(error)+'</p><button class="primary">Sign in</button></form><div class="demo"><strong>Test accounts</strong><p>Use fictional details and sample photos. The demo runs in this browser.</p>'+button('Fill office login','fill','office','link')+' '+button('Fill driver login','fill','driver','link')+'</div></div></section></main>';
 }
-const navs={overview:['▦','Overview'],jobs:['▤','Jobs'],map:['⌖','Tracking'],chat:['◉','Support'],team:['◎','Staff']};
+const navs={overview:['▦','Overview'],jobs:['▤','Jobs'],board:['▥','Driver board'],chat:['◉','Support'],team:['◎','Staff']};
 function render(){
   if(!user){login();return}
-  const available=isOffice()?['overview','jobs','map','chat',...(user.role==='admin'?['team']:[])]:['jobs','chat'];
+  const available=isOffice()?['overview','jobs','board','chat',...(user.role==='admin'?['team']:[])]:['jobs','chat'];
   if(!available.includes(page))page=available[0];
   const nav=available.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(page===id?'aria-current="page"':'')+'><span aria-hidden="true">'+navs[id][0]+'</span>'+navs[id][1]+'</button>').join('');
-  root.innerHTML='<div class="app"><aside class="side">'+brand+'<div class="eyebrow">Workspace</div>'+nav+'<div class="end eyebrow">Test workspace</div></aside><main class="main"><header class="top"><strong>'+navs[page][1]+'</strong><div class="topright">'+pill(db.online?'Office available':'Office offline',db.online?'green':'')+'<span class="avatar">'+esc(initials(user.name))+'</span><span>'+esc(user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap">'+({overview, jobs:jobPage,map:mapPage,chat:chatPage,team:teamPage}[page])()+'</div></main></div>';
-  if(document.querySelector('canvas'))drawMap();
+  root.innerHTML='<div class="app"><aside class="side">'+brand+'<div class="eyebrow">Workspace</div>'+nav+'<div class="end eyebrow">Test workspace</div></aside><main class="main"><header class="top"><strong>'+navs[page][1]+'</strong><div class="topright">'+pill(db.online?'Office available':'Office offline',db.online?'green':'')+'<span class="avatar">'+esc(initials(user.name))+'</span><span>'+esc(user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap">'+({overview,jobs:jobPage,board:boardPage,chat:chatPage,team:teamPage}[page])()+'</div></main></div>';
 }
 function intro(title,detail,action=''){return '<div class="intro"><div><div class="label">'+esc(day)+'</div><h1>'+title+'</h1><p class="muted">'+detail+'</p></div>'+action+'</div>'}
 function panel(title,aside,body){return '<section class="panel"><div class="panelhead"><h2>'+title+'</h2>'+aside+'</div>'+body+'</section>'}
@@ -68,7 +78,7 @@ function overview(){
   const counts=[[active.length,'Open jobs','Assigned and underway'],[active.filter(job=>job.step===3).length,'In transit','Vehicles being delivered'],[issues.length,'Need attention','Open driver issues'],[db.jobs.length-active.length,'Delivered','Completed handovers']];
   return intro('Dispatch overview','Today’s vehicle moves, driver updates and handovers.',button('+ New job','edit','','primary'))+
     '<div class="stats">'+counts.map(([value,title,desc])=>'<div class="card"><div class="tile">'+title+'</div><div class="metric">'+value+'</div><small>'+desc+'</small></div>').join('')+'</div>'+
-    '<div class="split">'+mapCard()+panel('Needs attention',pill(issues.length+' open','amber'),'<div class="panelbody">'+(issues.map(job=>'<div class="event"><span class="avatar">!</span><div><h3>'+esc(job.car)+'</h3><small>'+esc(job.issue)+'</small>'+button('Review '+esc(job.id),'detail',job.id,'link')+'</div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>')+'</div>'+
+    '<div class="split">'+driverBoard()+panel('Needs attention',pill(issues.length+' open','amber'),'<div class="panelbody">'+(issues.map(job=>'<div class="event"><span class="avatar">!</span><div><h3>'+esc(job.car)+'</h3><small>'+esc(job.issue)+'</small>'+button('Review '+esc(job.id),'detail',job.id,'link')+'</div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>')+'</div>'+
     panel('Delivery schedule',button('View all jobs','page','jobs','link'),jobTable(db.jobs));
 }
 function jobTable(list){
@@ -80,27 +90,19 @@ function jobPage(){
   const controls='<div class="toolbar"><input id="query" class="filter" aria-label="Search jobs" placeholder="Search jobs" value="'+esc(query)+'"><select id="filter" class="filter" aria-label="Filter by status"><option value="">All statuses</option>'+labels.map((label,i)=>'<option value="'+i+'" '+(filter===String(i)?'selected':'')+'>'+label+'</option>').join('')+'</select></div>';
   return intro('Delivery jobs','Assign drivers, check deadlines and review handovers.',button('+ New job','edit','','primary'))+panel('All jobs',controls,'<div id="results">'+jobTable(visibleJobs())+'</div>');
 }
-function mapCard(){
-  const tracked=db.jobs.filter(job=>job.pos&&job.step>0&&job.step<4).slice(0,8);
-  return panel('Driver tracking',pill('Simulated','blue'),'<div class="map"><canvas width="800" height="310" aria-label="Schematic map of example driver locations"></canvas>'+tracked.map(job=>'<button type="button" class="pin '+(job.age>5?'amber':'')+'" style="left:'+job.pos[0]+'%;top:'+job.pos[1]+'%" data-action="detail" data-id="'+esc(job.id)+'" aria-label="'+esc(name(job.driver))+' location">'+esc(initials(name(job.driver)))+'</button>').join('')+'<div class="legend">Example positions · Yorkshire</div></div>');
+const clockTime=value=>new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}).format(value);
+function recordLocation(job,place){job.location=place;job.locationAt=Date.now()}
+function driverBoard(full=false){
+  const active=db.jobs.filter(job=>job.step<4).sort((a,b)=>a.due.localeCompare(b.due));
+  const rows=(full?active:active.slice(0,4)).map(job=>{
+    const place=job.location||'Awaiting report';
+    const updated=job.locationAt?'Reported '+clockTime(job.locationAt):job.location?'Example report':'';
+    const state=job.check?pill(job.check.split(' · ')[0],job.issue?'amber':'blue'):status(job);
+    return '<div class="arrivalrow"><div><strong>'+esc(name(job.driver))+'</strong><small>'+esc(job.plate)+'</small></div><div><div class="location">'+esc(place)+'</div><small>'+esc(updated)+'</small></div><div>'+state+'</div><div class="full-only"><strong>'+esc(job.to)+'</strong></div><div><div class="due">'+esc(job.due)+'</div>'+button('Open','detail',job.id,'link')+'</div></div>';
+  }).join('');
+  return '<section class="panel arrival '+(full?'full':'')+'"><div class="panelhead"><h2>Driver board</h2>'+(full?pill(active.length+' open jobs','blue'):button('View board','page','board','link'))+'</div><div class="arrivals"><div class="arrivalhead"><span>Driver</span><span>Last location</span><span>Status</span><span class="full-only">Destination</span><span>Due</span></div>'+(rows||'<p class="empty">No open deliveries.</p>')+'</div></section>';
 }
-function mapPage(){return intro('Driver tracking','Check the latest reported position and the age of each update.',button('Advance simulation','simulate','','primary'))+'<div class="split">'+mapCard()+panel('Position updates','', '<div class="panelbody">'+(db.jobs.filter(job=>job.step>0&&job.step<4&&job.pos).map(job=>'<div class="event"><span class="avatar">'+esc(initials(name(job.driver)))+'</span><div><h3>'+esc(name(job.driver))+'</h3><small>'+esc(job.car)+' · '+job.age+' min ago</small>'+button('Open job','detail',job.id,'link')+'</div></div>').join('')||'<p class="empty">No vehicles are currently tracked.</p>')+'</div>')+'</div>'}
-function drawMap(){
-  const ctx=document.querySelector('canvas').getContext('2d');
-  ctx.fillStyle='#edf1f2';ctx.fillRect(0,0,800,310);
-  function road(points,colour,width){ctx.strokeStyle=colour;ctx.lineWidth=width;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()}
-  for(let i=0;i<27;i++){
-    const x=(i*139)%800,y=(i*71)%310;
-    ctx.fillStyle=i%3===0?'#dce9de':'#e5eaea';ctx.fillRect(x,y,45+(i%4)*12,15+(i%5)*6);
-    road([[x-58,y+38],[x+2,y+10],[x+63,y-9],[x+118,y+7]],'#fff',2.4);
-  }
-  road([[0,79],[140,99],[246,85],[306,119],[389,96],[472,127],[575,117],[674,149],[800,136]],'#cedfe7',9);
-  const routes=[[[50,300],[170,255],[245,200],[330,162],[354,108],[455,52],[480,0]],[[0,155],[120,172],[237,145],[350,130],[453,159],[549,205],[666,232],[800,240]],[[253,310],[289,247],[365,215],[442,225],[518,178],[599,100],[681,57],[800,40]],[[20,24],[182,31],[282,72],[396,64],[516,93],[654,91],[786,110]]];
-  for(const route of routes){road(route,'#d0d9e0',6);road(route,'white',4)}
-  road([[289,247],[365,215],[442,225],[518,178],[599,100]],'#7ba0ef',3);
-  ctx.font='600 14px Segoe UI';ctx.fillStyle='#52657b';
-  for(const [label,x,y] of [['Leeds',330,115],['York',610,75],['Wakefield',458,154],['Barnsley',385,204],['Sheffield',215,249],['Doncaster',540,218],['Harrogate',418,52]])ctx.fillText(label,x,y);
-}
+function boardPage(){return intro('Driver board','Latest reported town, city or village, ordered by delivery deadline.')+driverBoard(true)}
 function chatPage(){
   const list=jobs().filter(job=>db.threads[job.id]?.messages.length||db.threads[job.id]?.request);
   const action=isOffice()?button(db.online?'Go offline':'Go available','presence','','primary'):'';
@@ -108,7 +110,7 @@ function chatPage(){
 }
 function teamPage(){return intro('Staff accounts','Manage demo accounts and driver access.',button('+ Add staff','staff','','primary'))+panel('Team directory','', '<div class="panelbody">'+db.users.map(person=>'<div class="event"><span class="avatar">'+esc(initials(person.name))+'</span><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+' · '+esc(person.login)+' · '+(person.active?'Enabled':'Disabled')+'</small>'+button('Edit account','staff',person.id,'link')+'</div></div>').join('')+'</div>')}
 function show(title,body){
-  modal.innerHTML='<div class="panelhead"><h2 id="modal-title">'+title+'</h2>'+button('Close','close','','link')+'</div>'+body;
+  modal.innerHTML='<div class="panelhead"><h2 id="modal-title">'+title+'</h2>'+button('Close','close','','link')+'</div><p class="save-feedback" role="alert"></p>'+body;
   if(!modal.open)modal.showModal();
 }
 function form(id,html,label){return '<form class="form" id="'+id+'">'+html+'<button class="primary">'+label+'</button></form>'}
@@ -116,7 +118,7 @@ function field(label,name,value='',config='required'){return '<label>'+label+'<i
 function detail(job){
   const title=esc(job.car), stored=(job.photos||[]).filter(photo=>/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.url));
   show(title,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p><div class="two"><div><small>Collection · '+esc(job.pick)+'</small>'+esc(job.from)+'</div><div><small>Delivery deadline · '+esc(job.due)+'</small>'+esc(job.to)+'</div></div>'+
-    (job.check?'<p><strong>Check-in</strong> · '+esc(job.check)+'</p>':'')+(job.age!=null?'<p><strong>Simulated position</strong> · '+job.age+' min ago</p>':'')+(job.issue?'<p class="error">'+esc(job.issue)+'</p>':'')+
+    (job.check?'<p><strong>Check-in</strong> · '+esc(job.check)+(job.checkNote?' · '+esc(job.checkNote):'')+'</p>':'')+(job.location?'<p><strong>Last reported location</strong> · '+esc(job.location)+(job.locationAt?' · '+clockTime(job.locationAt):' · Example report')+'</p>':'')+(job.issue?'<p class="error">'+esc(job.issue)+'</p>':'')+
     '<div class="actions">'+(isOffice()?button('Edit assignment','edit',job.id,'primary')+(job.issue?button('Resolve issue','resolve',job.id):''):(job.step<4?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'next',job.id,'primary')+button('Parked check-in','check',job.id):''))+button('Job support','thread',job.id)+'</div><h3>Handover photos</h3>'+
     (stored.length?'<div class="photos">'+stored.map(photo=>'<a href="'+photo.url+'" download="'+esc(photo.name)+'"><img src="'+photo.url+'" alt="'+esc(photo.stage)+' example photo">'+esc(photo.stage)+' · Download</a>').join('')+'</div>':'<small>No sample photos attached.</small>')+
     (!isOffice()?'<form class="form" id="photo"><input type="hidden" name="id" value="'+esc(job.id)+'"><label>Photo stage<select name="stage"><option>Collection</option><option>Delivery</option></select></label><label>Sample photo (up to 1 MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp" capture="environment" required></label><button class="soft">Attach sample photo</button></form>':'')+'</div>');
@@ -136,6 +138,19 @@ function thread(job){
 }
 function ensureThread(job){return db.threads[job.id]??= {messages:[],request:false,owner:''}}
 function commit(message){if(save())notify(message);render()}
+function formError(message){
+  const feedback=modal.querySelector('.save-feedback');
+  if(feedback)feedback.textContent=message;
+}
+window.addEventListener('storage',event=>{
+  if(event.key!==key)return;
+  db=load();
+  if(user){
+    user=db.users.find(person=>person.id===user.id&&person.active)||null;
+    if(!user)modal.close();
+  }
+  render();
+});
 root.addEventListener('input',event=>{if(event.target.id==='query'){query=event.target.value.toLowerCase();document.querySelector('#results').innerHTML=jobTable(visibleJobs())}});
 root.addEventListener('change',event=>{if(event.target.id==='filter'){filter=event.target.value;document.querySelector('#results').innerHTML=jobTable(visibleJobs())}});
 document.addEventListener('click',event=>{
@@ -153,9 +168,8 @@ document.addEventListener('click',event=>{
     case 'staff':if(user.role==='admin')staff(db.users.find(person=>person.id===id));break;
     case 'resolve':if(isOffice()&&job){job.issue='';commit('Issue resolved');detail(job)}break;
     case 'presence':if(isOffice()){db.online=!db.online;commit(db.online?'Office available':'Office offline')}break;
-    case 'simulate':if(isOffice()){db.jobs.filter(item=>item.pos&&item.step<4).forEach(item=>{item.pos[0]=item.pos[0]>=76?24:item.pos[0]+4;item.age=0});commit('Sample locations updated')}break;
-    case 'next':if(!isOffice()&&job&&job.step<4){job.step++;job.check='';if(job.step<4){job.pos ||= [48,56];job.age=0}else{delete job.pos;delete job.age}commit(labels[job.step]);detail(job)}break;
-    case 'check':if(!isOffice()&&job)show('Parked check-in',form('check','<input type="hidden" name="id" value="'+esc(job.id)+'"><label>Status<select name="status"><option>Waiting at collection</option><option>Waiting at delivery</option><option>On break</option><option>Available</option><option>Delayed</option></select></label>'+field('Note for the office','note','','maxlength="200"')+'<label>Flag to the office<select name="flag"><option value="no">No</option><option value="yes">Yes</option></select></label>','Save check-in'));break;
+    case 'next':if(!isOffice()&&job&&job.step<4)show(labels[job.step+1],form('next','<input type="hidden" name="id" value="'+esc(job.id)+'"><input type="hidden" name="step" value="'+job.step+'">'+field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'maxlength="100" required'),'Save status'));break;
+    case 'check':if(!isOffice()&&job)show('Parked check-in',form('check','<input type="hidden" name="id" value="'+esc(job.id)+'">'+field('Town, city or village','location',job.location,'maxlength="100" required')+'<label>Status<select name="status"><option>Waiting at collection</option><option>Waiting at delivery</option><option>On break</option><option>Available</option><option>Delayed</option></select></label>'+field('Note for the office','note','','maxlength="200"')+'<label>Flag to the office<select name="flag"><option value="no">No</option><option value="yes">Yes</option></select></label>','Save check-in'));break;
     case 'thread':if(job)thread(job);break;
     case 'claim':if(isOffice()&&job){const t=ensureThread(job);if(!t.owner||t.owner===user.id){t.owner=user.id;t.request=false;commit('Chat assigned to you')}else notify('This chat already has an owner');thread(job)}break;
     case 'escalate':if(!isOffice()&&job){ensureThread(job).request=true;commit(db.online?'Office assistance requested':'Request saved for the office');thread(job)}break;
@@ -164,22 +178,24 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('submit',async event=>{
   event.preventDefault();
+  // A named form control can shadow the form's id property.
+  const formId=event.target.getAttribute('id');
   const values=Object.fromEntries(new FormData(event.target));
   const clean=value=>String(value??'').trim();
-  if(event.target.id==='login'){
+  if(formId==='login'){
     user=db.users.find(person=>person.active&&person.login===clean(values.login)&&person.password===values.password)||null;
     if(!user){login('These demo sign-in details could not be verified.');return}
     page=isOffice()?'overview':'jobs';query='';filter='';render();return;
   }
   if(!user)return;
   const job=getJob(values.id);
-  switch(event.target.id){
+  switch(formId){
     case 'edit':{
       if(!isOffice()||(values.id&&!job))return;
       const info=Object.fromEntries(['car','plate','from','to','pick','due','driver'].map(field=>[field,clean(values[field])]));
-      if(Object.values(info).some(value=>!value)||info.due<info.pick){notify('Enter a delivery time at or after the collection time.');return}
-      if(!db.users.some(person=>person.id===info.driver&&person.role==='driver'&&(person.active||person.id===job?.driver))){notify('Choose an available driver.');return}
-      if(job){if(job.driver!==info.driver){delete job.pos;delete job.age}Object.assign(job,info)}else{
+      if(Object.values(info).some(value=>!value)||info.due<info.pick){formError('Enter all job details and a delivery time at or after collection.');return}
+      if(!db.users.some(person=>person.id===info.driver&&person.role==='driver'&&(person.active||person.id===job?.driver))){formError('Choose an available driver.');return}
+      if(job){if(job.driver!==info.driver){delete job.location;delete job.locationAt;job.check=''}Object.assign(job,info)}else{
         const id='RL-'+(Math.max(1045,...db.jobs.map(item=>Number(item.id.slice(3))))+1);
         db.jobs.push({id,...info,step:0,check:'',issue:''});
       }
@@ -188,23 +204,43 @@ document.addEventListener('submit',async event=>{
     case 'staff':{
       if(user.role!=='admin')return;
       const person=db.users.find(item=>item.id===values.id),loginName=clean(values.login);
-      if(!clean(values.name)||!loginName||(!person&&!values.password)||!roles[values.role]||db.users.some(item=>item.id!==person?.id&&item.login.toLowerCase()===loginName.toLowerCase())){notify('Enter a unique username and the required account details.');return}
-      if(person===user&&(values.role!=='admin'||values.active!=='yes')){notify('Your signed-in administrator account must stay active.');return}
+      if(!clean(values.name)||!loginName||(!person&&!values.password)||!Object.hasOwn(roles,values.role)||db.users.some(item=>item.id!==person?.id&&item.login.toLowerCase()===loginName.toLowerCase())){formError('Enter a unique username and the required account details.');return}
+      if(person?.id===user.id&&(values.role!=='admin'||values.active!=='yes')){formError('Your signed-in administrator account must stay active.');return}
       const info={name:clean(values.name),login:loginName,password:values.password||person?.password,role:values.role,active:values.active==='yes'};
       if(person)Object.assign(person,info);else db.users.push({id:'staff-'+Date.now(),...info});
       modal.close();commit('Account saved');break;
     }
+    case 'next':
+      if(!isOffice()&&job&&job.step<4){
+        if(String(job.step)!==values.step){formError('This job has changed. Close this form and reopen the job.');return}
+        if(!clean(values.location)){formError('Enter a town, city or village.');return}
+        job.step++;job.check='';job.checkNote='';recordLocation(job,clean(values.location));
+        commit(labels[job.step]);detail(job);
+      }break;
     case 'check':
-      if(!isOffice()&&job&&job.step<4){job.check=values.status+' · '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});if(values.flag==='yes')job.issue=clean(values.note)||values.status;commit('Parked check-in recorded');detail(job)}break;
+      if(!isOffice()&&job&&job.step<4){
+        if(!clean(values.location)){formError('Enter a town, city or village.');return}
+        recordLocation(job,clean(values.location));
+        job.check=values.status+' · '+clockTime(job.locationAt);
+        job.checkNote=clean(values.note);
+        if(values.flag==='yes')job.issue=job.checkNote||values.status;
+        commit('Parked check-in recorded');detail(job);
+      }break;
     case 'chat':
       if(job&&clean(values.text)){const t=ensureThread(job);t.messages.push({by:user.name,text:clean(values.text)});if(!isOffice()&&!t.owner)t.request=true;commit('Message saved in this browser');thread(job)}break;
     case 'photo':{
       if(isOffice()||!job)return;
       const file=values.image;
-      if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>1024*1024){notify('Choose a JPEG, PNG or WebP sample up to 1 MB.');return}
-      const reader=new FileReader(), signedIn=user;
-      reader.onload=()=>{if(user!==signedIn||!getJob(job.id))return;(job.photos??=[]).push({name:file.name,stage:values.stage,url:reader.result});commit('Sample photo attached');detail(job)};
-      reader.onerror=()=>notify('The sample photo could not be read.');
+      if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>1024*1024){formError('Choose a JPEG, PNG or WebP sample up to 1 MB.');return}
+      const reader=new FileReader(), signedIn=user.id;
+      reader.onload=()=>{
+        if(user?.id!==signedIn)return;
+        const current=getJob(job.id);
+        if(!current)return;
+        (current.photos??=[]).push({name:file.name,stage:values.stage,url:reader.result});
+        commit('Sample photo attached');detail(current);
+      };
+      reader.onerror=()=>formError('The sample photo could not be read.');
       reader.readAsDataURL(file);break;
     }
   }
