@@ -1,10 +1,12 @@
 # Relay Dispatch
 
-A server-backed web app for driveaway vehicle deliveries. Office staff work from a dispatch overview, vehicle register, driver board and shared support inbox. Drivers update the job, submit handover photos and ask the office for help. The company owner controls staff access and pickup exceptions.
+A server-backed web app for driveaway vehicle deliveries with a desktop dispatch workspace and a phone-first driver app. Office staff have a vehicle register, driver board and shared support inbox. Drivers update jobs, submit handover photos and reach the office. The company owner controls staff access and pickup exceptions.
+
+[Interactive GitHub Pages preview](https://odinscape-productions.github.io/Carlogisticsapp/) uses the same desktop and mobile interface with fictional records. Choose Office, Driver or Owner. It saves in the current browser and simulates site movements. The preview can be installed on Android. Live sharing, device push and collection-site monitoring require the hosted server. Rebuild the preview with `node preview/build.mjs` after frontend or workflow changes.
 
 ## Run locally
 
-1. Install Node.js 24 or newer. There are no npm dependencies.
+1. Install Node.js 24 or newer and run `npm install` to install the Web Push dependency.
 2. Copy `.env.example` to `.env`. Set a unique owner username and password. In the demo, set a different password for the sample accounts. Both passwords must be at least 12 characters.
 3. Run `node --env-file=.env server/index.js` and open `http://localhost:8080`.
 4. Run `npm test` to exercise the server routes and pickup rules.
@@ -17,6 +19,13 @@ The repository includes a Dockerfile and a Render Blueprint for one service with
 
 The same container can run on another Node/Docker host with a persistent writable volume at `/app/data` and an HTTPS reverse proxy. Set `RELAY_PUBLIC_ORIGIN` to the exact public origin on other hosts or when using a custom domain. Render supplies its default HTTPS URL. Keep `NODE_ENV=production` for HTTPS cookies. The configured disk belongs to a single instance and a redeploy can briefly interrupt that instance.
 
+## Android installation, notifications and location
+
+1. Open the hosted HTTPS link in Chrome on Android. Sign in, choose **Device**, then **Install Relay**. If the browser has no inline install button, use Chrome’s **Install app** or **Add to Home screen** menu.
+2. Open Relay from the home screen. Under **Device**, enable device alerts and accept the Android/browser permission. Support and collection reminders can then arrive while the app is closed, subject to OS and browser notification settings and an active Relay session. Relay generates its push identity once and keeps it on the persistent disk. Set `RELAY_PUSH_CONTACT` to a monitored `mailto:` address if desired.
+3. For location, enter a collection site's coordinates and radius in the office job form. Once the driver starts collection, open that job while parked, choose **Start collection monitoring**, and grant location permission. The app checks GPS accuracy and confirms a departure using two outside readings after an inside reading. The driver board shows the last town reported at a status change or parked check-in.
+4. Installing Relay does not give it continuous background location access. Keep the app open for site monitoring. The collection checklist also warns the driver before saving **Start delivery** with required tasks outstanding.
+
 ## Client walkthrough
 
 1. In an office browser session, create or open a movement and review its client and contact details under **Vehicles**. Switch to **Support**, then choose **Go available**.
@@ -27,7 +36,7 @@ The same container can run on another Node/Docker host with a persistent writabl
 
 ## Pilot scope
 
-- Message and job changes sync across active browsers. In-app unread alerts work without browser permissions. Optional desktop alerts require permission and a supported secure browser while Relay is open. The quick-help button returns guidance from the job and does not send data to an external AI service.
+- Message and job changes sync across active browsers. In-app unread alerts work without browser permissions. Device alerts use Web Push on supported HTTPS browsers. The quick-help button returns guidance from the job and does not send data to an external AI service.
 - Presence indicates recent app interaction. An inactive or hidden tab times out after five minutes, and a normal tab close can mark it inactive sooner. The owner activity feed records sign-ins and dispatch actions.
-- Real collection-site checks use browser location while the driver has Relay open. Each job needs site coordinates and a radius. The server checks the boundary and stores the warning and evidence status. Background tracking and mobile push while the web app is closed require a mobile integration.
+- Real collection-site checks use browser location while the driver has Relay open. Each job needs site coordinates and a radius. The server checks the boundary and stores the warning and evidence status. Continuous tracking while closed requires a native location integration.
 - This build is for the client pilot with fictional details. Before onboarding live staff, agree what activity and location data the business needs, set a retention policy, configure backup and recovery, and validate the chosen devices on actual collections.

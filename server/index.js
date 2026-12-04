@@ -5,10 +5,11 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, requireThat, STALE, text, viewFor } from './domain.js';
+import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
-const assets=new Map([['/','index.html'],['/app.js','app.js'],['/app.css','app.css']]);
-const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+const assets=new Map([['/','index.html'],...['app.js','app.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
+const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
 const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
 const jsonLimit=photoLimit*4/3+4096;
@@ -87,6 +88,8 @@ export function makeRelay(options){
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS presence(tab TEXT NOT NULL, token TEXT NOT NULL, actor TEXT NOT NULL, updated INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(token,tab));
     CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, job TEXT NOT NULL, type TEXT NOT NULL, bytes BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS push_devices(endpoint TEXT PRIMARY KEY, actor TEXT NOT NULL, token TEXT NOT NULL, subscription TEXT NOT NULL);
   `);
   const load=db.prepare('SELECT json FROM workspace WHERE id=1');
   const save=db.prepare('UPDATE workspace SET json=? WHERE id=1');
@@ -97,6 +100,23 @@ export function makeRelay(options){
     db.prepare('INSERT INTO workspace VALUES(1,?)').run(JSON.stringify(initialData(options)));
   }
   const state=()=>JSON.parse(load.get().json);
+  const readKeys=db.prepare("SELECT value FROM service_settings WHERE key='push-keys'");
+  db.prepare("INSERT OR IGNORE INTO service_settings VALUES('push-keys', ?)").run(JSON.stringify(newKeys()));
+  const keys=JSON.parse(readKeys.get().value);
+  const pushSend=options.pushSend||sendWebPush;
+  const vapid={...keys,subject:options.pushContact||origin};
+  function dispatchPush(event){
+    if(!secure||!event)return;
+    const devices=db.prepare('SELECT push_devices.endpoint,subscription FROM push_devices JOIN sessions USING(token) WHERE push_devices.actor=? AND sessions.expires>?');
+    for(const actor of event.recipients){
+      for(const device of devices.all(actor,Date.now())){
+        Promise.resolve().then(()=>pushSend(JSON.parse(device.subscription),{kind:event.kind},vapid)).catch(error=>{
+          if(error.statusCode===404||error.statusCode===410)db.prepare('DELETE FROM push_devices WHERE endpoint=?').run(device.endpoint);
+          else console.error('Web push delivery failed:',error.statusCode||error.code||error.name);
+        });
+      }
+    }
+  }
   function update(fn){
     db.exec('BEGIN IMMEDIATE');
     try{
@@ -143,6 +163,7 @@ export function makeRelay(options){
     if(current){
       if(!fields.active||password||current.role!==fields.role)db.prepare('DELETE FROM sessions WHERE actor=?').run(current.id);
       if(!fields.active)db.prepare('UPDATE presence SET closed=1 WHERE actor=?').run(current.id);
+      if(!fields.active||password||current.role!==fields.role)db.prepare('DELETE FROM push_devices WHERE actor=?').run(current.id);
       Object.assign(current,fields);
     }else workspace.users.push({id:randomUUID(),...fields});
     logEvent(workspace,actor,!fields.active?'Disabled staff access':current?'Edited staff account':'Created staff account',name);
@@ -153,7 +174,7 @@ export function makeRelay(options){
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('Permissions-Policy','geolocation=(self), camera=(self)');
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
     try{
       const route=new URL(req.url,'http://relay.invalid').pathname;
       if(req.method==='GET'&&assets.has(route)){
@@ -181,6 +202,7 @@ export function makeRelay(options){
         }
         const value=randomBytes(32).toString('base64url');
         db.prepare('DELETE FROM sessions WHERE expires<=? OR token=?').run(now,token);
+        db.prepare('DELETE FROM push_devices WHERE token NOT IN (SELECT token FROM sessions)').run();
         db.prepare('DELETE FROM presence WHERE updated<?').run(now-30*24*60*60_000);
         db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(value),user.id,now+sessionAge);
         update(workspace=>logEvent(workspace,user,'Signed in'));
@@ -192,12 +214,13 @@ export function makeRelay(options){
           update(workspace=>logEvent(workspace,actor,'Signed out'));
         }catch(error){if(error.status!==401)throw error}
         db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+        db.prepare('DELETE FROM push_devices WHERE token=?').run(token);
         db.prepare('UPDATE presence SET closed=1 WHERE token=?').run(token);
         response(res,200,{ok:true},{'Set-Cookie':cookie('',0)});return;
       }
       if(req.method==='GET'&&route==='/api/state'){
         const workspace=state();
-        response(res,200,viewFor(workspace,actorFor(workspace,token),presence()));return;
+        response(res,200,{...viewFor(workspace,actorFor(workspace,token),presence()),pushKey:secure?keys.publicKey:null});return;
       }
       if(req.method==='GET'&&/^\/api\/photo\/[a-f0-9-]{36}$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -213,6 +236,16 @@ export function makeRelay(options){
       if(req.method==='POST'&&route==='/api/action'){
         const input=await readBody(req);
         requireThat(input&&typeof input==='object'&&!Array.isArray(input),'Invalid request.');
+        if(input.action==='push-subscribe'||input.action==='push-unsubscribe'){
+          const actor=actorFor(state(),token);
+          requireThat(secure,'Push notifications require HTTPS.',400);
+          if(input.action==='push-subscribe'){
+            const subscription=acceptSubscription(input.subscription);
+            requireThat(subscription,'This push provider or subscription is unsupported.');
+            db.prepare('INSERT INTO push_devices VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET actor=excluded.actor,token=excluded.token,subscription=excluded.subscription').run(subscription.endpoint,actor.id,token,JSON.stringify(subscription));
+          }else db.prepare('DELETE FROM push_devices WHERE endpoint=? AND token=?').run(text(input.endpoint,1200),token);
+          response(res,200,{ok:true});return;
+        }
         if(input.action==='presence'){
           const actor=actorFor(state(),token);
           requireThat(typeof input.tab==='string'&&/^[a-z0-9-]{8,80}$/i.test(input.tab),'Invalid tab.');
@@ -220,7 +253,7 @@ export function makeRelay(options){
           else db.prepare('INSERT INTO presence VALUES(?,?,?,?,0) ON CONFLICT(token,tab) DO UPDATE SET updated=excluded.updated,closed=0').run(input.tab,token,actor.id,Date.now());
           response(res,200,{ok:true});return;
         }
-        update(workspace=>{
+        const pushEvent=update(workspace=>{
           const actor=actorFor(workspace,token);
           if(input.action==='staff'){staff(workspace,actor,input);return}
           if(input.action==='photo'){
@@ -235,9 +268,19 @@ export function makeRelay(options){
             logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id);
             return;
           }
+          const affected=workspace.jobs.find(job=>job.id===input.id);
+          const previousWarning=affected?.warning;
           applyAction(workspace,actor,input);
+          if(input.action==='send'||input.action==='escalate'){
+            const recipients=office(actor)?[affected.driver]:workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id);
+            return {kind:'support',recipients};
+          }
+          if(affected?.warning&&affected.warning!==previousWarning){
+            const recipients=new Set([affected.driver,...workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id)]);
+            return {kind:'pickup',recipients};
+          }
         });
-        response(res,200,{ok:true});return;
+        response(res,200,{ok:true});dispatchPush(pushEvent);return;
       }
       response(res,404,{error:'Page unavailable.'});
     }catch(error){
@@ -257,7 +300,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   const {server}=makeRelay({
     dbPath:join(process.env.RELAY_DATA_DIR||'data','relay.sqlite'),origin,secure:production,development:!production,
     ownerLogin:(process.env.RELAY_OWNER_LOGIN||'').toLowerCase(),ownerPassword:process.env.RELAY_OWNER_PASSWORD,ownerName:process.env.RELAY_OWNER_NAME,
-    demo:process.env.RELAY_DEMO==='true',demoPassword:process.env.RELAY_DEMO_PASSWORD
+    demo:process.env.RELAY_DEMO==='true',demoPassword:process.env.RELAY_DEMO_PASSWORD,pushContact:process.env.RELAY_PUSH_CONTACT
   });
   server.listen(port,'0.0.0.0',()=>console.log('Relay Dispatch is listening on port '+port));
 }

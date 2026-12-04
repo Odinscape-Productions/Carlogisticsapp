@@ -78,12 +78,15 @@ function positionEvent(state,job,user,input,now){
   if(!job.siteState.inside||metres-accuracy<=job.site.radius)return;
   job.siteState.outside++;
   if(!test&&job.siteState.outside<2)return;
-  job.siteState={inside:false,outside:0};
-  const missing=outstanding(job,user,now);
-  if(!missing.length||effectiveRules(job,user,now).mute)return;
-  job.warning={text:'Left collection site. Still needed: '+missing.join(' and ')+'.',at:now,test};
+  job.siteState={inside:false,outside:0,departed:true};
+  warnPickup(state,job,user,now,test,'Left collection site.');
+}
+function warnPickup(state,job,driver,now,test,prefix){
+  const missing=outstanding(job,driver,now);
+  if(!missing.length||effectiveRules(job,driver,now).mute||job.warning)return;
+  job.warning={text:prefix+' Still needed: '+missing.join(' and ')+'.',at:now,test};
   job.issue=job.warning.text;
-  logEvent(state,user,test?'Simulated pickup departure alert':'Pickup departure alert',job.id,now);
+  logEvent(state,driver,test?'Simulated pickup departure alert':'Pickup departure alert',job.id,now);
 }
 function newId(state){return 'RL-'+state.nextJob++}
 export function editJob(state,user,input,now){
@@ -126,6 +129,8 @@ export function applyAction(state,user,input,now=Date.now()){
     requireThat(reason&&Number.isInteger(hours)&&hours>=1&&hours<=168,'Enter a reason and a duration between 1 and 168 hours.');
     requireThat(input.mute===true||input.confirmation===true||input.photo===true,'Choose at least one exception.');
     target.override={reason,until:now+hours*3_600_000,mute:input.mute===true,confirmation:input.confirmation===true,photo:input.photo===true};
+    const changedJobs=input.scope==='driver'?state.jobs.filter(job=>job.driver===target.id):[target];
+    for(const job of changedJobs)clearCompletedWarning(job,state.users.find(person=>person.id===job.driver),now);
     logEvent(state,user,'Set pickup override',target.id+' · '+reason,now);
     return;
   }
@@ -138,6 +143,10 @@ export function applyAction(state,user,input,now=Date.now()){
       requireThat(Number(input.from)===job.step,'The job status changed. Reopen the job and try again.',409);
       const place=text(input.location,100);
       requireThat(place,'Enter a town, city or village.');
+      if(job.step===2&&outstanding(job,driver,now).length&&!effectiveRules(job,driver,now).mute){
+        requireThat(input.acknowledged===true,'Review the unfinished collection checklist before continuing.',409);
+        warnPickup(state,job,user,now,false,'Delivery started before the collection checklist was complete.');
+      }
       job.step++;
       job.location=place;job.locationAt=now;job.check='';job.checkNote='';
       clearCompletedWarning(job,driver,now);
@@ -213,8 +222,12 @@ export function viewFor(state,user,presence,now=Date.now()){
     user:{id:user.id,name:user.name,role:user.role,available:user.available===true},
     demo:state.demo,
     online:state.users.some(person=>person.active&&office(person)&&person.available===true&&presence[person.id]?.active),
-    jobs:jobs.map(job=>({...job,siteState:undefined,override:office(user)?job.override:undefined,
-      outstanding:outstanding(job,state.users.find(person=>person.id===job.driver),now)})),
+    jobs:jobs.map(job=>{
+      const driver=state.users.find(person=>person.id===job.driver);
+      return {...job,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
+        siteState:undefined,override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
+        outstanding:outstanding(job,driver,now)};
+    }),
     people:state.users.filter(person=>office(user)||person.id===user.id).map(person=>({
       id:person.id,name:person.name,role:person.role,active:person.active,
       ...(mayManage(user)?{login:person.login}:{}),activeNow:presence[person.id]?.active===true,

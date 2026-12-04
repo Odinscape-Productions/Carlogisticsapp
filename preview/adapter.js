@@ -1,0 +1,84 @@
+// This adapter is bundled only into the GitHub Pages walkthrough.
+{
+  const storage='relay-walkthrough-v4';
+  let actorId='';
+  function fixture(){
+    const users=[
+      {id:'owner',name:'Jordan Brooks',login:'owner',role:'owner',active:true,available:true},
+      {id:'office',name:'Morgan Ellis',login:'office',role:'admin',active:true,available:true},
+      {id:'jamie',name:'Jamie Cole',login:'driver',role:'driver',active:true},
+      {id:'taylor',name:'Taylor Reed',login:'taylor',role:'driver',active:true}
+    ];
+    const jobs=[
+      {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',driver:'jamie',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',step:3,location:'Pontefract',client:'Crownline Motor Group',clientContact:'Fleet desk'},
+      {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',issue:'Collection contact has asked for a callback.'},
+      {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager'},
+      {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
+    ].map(job=>({...job,photos:[],site:{lat:53.55,lon:-1.49,radius:150},collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
+    return {
+      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
+      read:{},audit:[],nextMessage:2,nextJob:1046,presence:{}
+    };
+  }
+  let inMemory=fixture();
+  function open(){
+    try{return JSON.parse(localStorage.getItem(storage))||structuredClone(inMemory)}catch{return structuredClone(inMemory)}
+  }
+  function persist(state){
+    inMemory=structuredClone(state);
+    try{localStorage.setItem(storage,JSON.stringify(state))}
+    catch(error){
+      if(error.name==='QuotaExceededError')throw new Error('Preview storage is full. Try a smaller sample photo.');
+    }
+  }
+  globalThis.relayPreview=async(path,input)=>{
+    const workspace=open(),current=workspace.users.find(people=>people.id===actorId&&people.active);
+    if(path==='/api/login'){
+      const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
+      requireThat(actor,'Choose one of the preview accounts.',401);
+      actorId=actor.id;logEvent(workspace,actor,'Signed in');persist(workspace);return {ok:true};
+    }
+    if(path==='/api/logout'){
+      if(current){logEvent(workspace,current,'Signed out');delete workspace.presence[current.id];persist(workspace)}
+      actorId='';return {ok:true};
+    }
+    requireThat(current,'Please sign in.',401);
+    if(path==='/api/state'){
+      const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
+      return {...viewFor(workspace,current,presence),previewOnly:true,pushKey:null};
+    }
+    requireThat(path==='/api/action','Unavailable in the preview.',404);
+    if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
+    else if(input.action==='photo'){
+      const job=allowedJob(workspace,current,input.id);
+      const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
+      requireThat(!office(current)&&format&&['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Use a JPEG, PNG or WebP handover photo.',400);
+      job.photos.push({id:crypto.randomUUID(),stage:input.stage,extension:format[1],data:input.data,at:Date.now()});
+      clearCompletedWarning(job,current,Date.now());
+      logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id);
+    }else if(input.action==='staff'){
+      const owner=current.role==='owner';
+      requireThat(mayManage(current),'Staff management access required.',403);
+      const target=workspace.users.find(person=>person.id===input.id);
+      requireThat(!input.id||target,'Staff account unavailable.',404);
+      requireThat(target?.role!=='owner'&&(owner||target?.role!=='admin'),'Owner access required.',403);
+      const name=text(input.name,100),login=text(input.login,60),password=text(input.password,200);
+      requireThat(name&&login&&['office','driver',...(owner?['admin']:[])].includes(input.role),'Enter a name, username and valid role.');
+      requireThat(!workspace.users.some(person=>person.id!==target?.id&&person.login===login),'This username is already used.',409);
+      requireThat(target&&!password||password.length>=12,'Use at least 12 characters for a preview password.');
+      requireThat(owner||!target||target.active===input.active,'Only the company owner can disable staff access.',403);
+      const fields={name,login,role:input.role,active:target?input.active:true,...(password?{previewPassword:password}:{})};
+      if(target)Object.assign(target,fields);
+      else workspace.users.push({id:crypto.randomUUID(),...fields});
+      logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name);
+    }else applyAction(workspace,current,input);
+    persist(workspace);return {ok:true};
+  };
+  window.addEventListener('pagehide',()=>{
+    const workspace=open();
+    if(workspace.presence[actorId]){
+      workspace.presence[actorId].active=false;
+      try{persist(workspace)}catch{}
+    }
+  });
+}

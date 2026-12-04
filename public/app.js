@@ -2,7 +2,7 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff']};
+const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],device:['⚙','Device']};
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
 const manage=()=>owner()||data?.user.role==='admin';
@@ -11,6 +11,8 @@ const date=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',
 const greeting=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/London'}).format();
 const tab=crypto.randomUUID();
 let data=null,page='overview',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
+let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
+const initialScreen=new URLSearchParams(location.search).get('screen');
 const seen=new Set();
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const person=id=>data.people.find(person=>person.id===id);
@@ -29,6 +31,7 @@ const panel=(title,action,body,classes='')=>'<section class="panel '+classes+'">
 const intro=(title,copy,action='')=>'<header class="intro"><div><div class="label">'+esc(greeting)+'</div><h1>'+esc(title)+'</h1><p class="muted">'+esc(copy)+'</p></div>'+action+'</header>';
 
 async function api(path,input){
+  if(typeof globalThis.relayPreview==='function')return globalThis.relayPreview(path,input);
   const response=await fetch(path,input===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
   const result=await response.json();
   if(!response.ok)throw Object.assign(new Error(result.error||'Relay could not connect.'),{status:response.status});
@@ -58,22 +61,25 @@ const unread=()=>data.jobs.reduce((total,job)=>total+incoming(job).length,0);
 function announce(count){
   const message=count+' new support '+(count===1?'message':'messages');
   notify(message);
-  if(typeof Notification!=='undefined'&&Notification.permission==='granted'){
+  if(!pushActive&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
     try{const alert=new Notification('Relay Dispatch',{body:message,tag:'relay-support'});alert.onclick=()=>{window.focus();setPage('support')}}catch{}
   }
 }
 function showLogin(error=''){
-  data=null;firstSnapshot=true;seen.clear();conversation='';stopGPS();
+  data=null;firstSnapshot=true;seen.clear();conversation='';pushActive=false;signedInGeneration++;stopGPS();
   if(modal.open)closeModal(false);
-  root.innerHTML='<main id="main-content" class="login" tabindex="-1"><section class="hero">'+brand+'<div><div class="eyebrow">Vehicle movements</div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><small>Dispatch workspace</small></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">Use the account issued by your company.</p>'+form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in')+'<p class="save-feedback" role="alert">'+esc(error)+'</p></div></section></main>';
+  const preview=typeof globalThis.relayPreview==='function';
+  const examples=preview?'<div class="demo"><strong>Interactive preview</strong><p>Fictional jobs and sample accounts. Changes stay in this browser.</p><div class="actions">'+button('Office','preview-login','office','link')+button('Driver','preview-login','driver','link')+button('Owner','preview-login','owner','link')+'</div></div>':'';
+  root.innerHTML='<main id="main-content" class="login" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><div class="hero-route" aria-hidden="true"><span>Collection</span><i></i><span>Delivery</span></div></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">'+(preview?'Choose a preview account below.':'Use the account issued by your company.')+'</p>'+form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in')+'<p class="save-feedback" role="alert">'+esc(error)+'</p>'+examples+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
 function render(){
-  const allowed=inOffice()?['overview','jobs','vehicles','board','support','team']:['jobs','support'];
+  const allowed=inOffice()?['overview','jobs','vehicles','board','support','team','device']:['jobs','support','device'];
   if(!allowed.includes(page))page=allowed[0];
   const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':'')+'</button>').join('');
-  root.innerHTML='<div class="app"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright">'+pill(data.online?'Office available':'Office offline',data.online?'green':'')+button('Notifications','notifications','','link')+'<span>'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="message-banner" class="alert-banner" role="status"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+  root.innerHTML='<div class="app '+(inOffice()?'office-app':'driver-app')+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   updateCues();
 }
+function officeIndicator(){return pill(data.online?'Office available':'Office offline',data.online?'green':'')}
 function updateCues(){
   const count=unread(),badge=root.querySelector('[data-unread]'),banner=root.querySelector('#message-banner');
   if(!badge||!banner)return;
@@ -81,8 +87,12 @@ function updateCues(){
   badge.setAttribute('aria-label',count+' unread support messages');
   const next=count&&page!=='support'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
   if(banner.innerHTML!==next)banner.innerHTML=next;
+  const officeStatus=root.querySelector('#office-indicator');
+  if(officeStatus&&officeStatus.innerHTML!==officeIndicator())officeStatus.innerHTML=officeIndicator();
+  const connection=root.querySelector('#connection-banner');
+  if(connection)connection.textContent=networkOnline?'':'Connection lost. Reconnect before sending messages or saving a job update.';
 }
-function pageContent(){return ({overview,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,support:supportPage,team:teamPage}[page])()}
+function pageContent(){return ({overview,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,support:supportPage,team:teamPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
@@ -146,6 +156,14 @@ function teamPage(){
   const activity=owner()?panel('Recent activity','','<div class="panelbody">'+(data.audit.map(item=>'<div class="event"><div><strong>'+esc(item.event)+'</strong><small>'+esc(item.user)+' · '+esc(date.format(item.at))+(item.subject?' · '+esc(item.subject):'')+'</small></div></div>').join('')||'<p class="empty">No recorded activity.</p>')+'</div>'):'';
   return intro('Staff','Active means recent interaction in an open app tab. Inactive includes five minutes away or idle.',manage()?button('+ Add staff','staff','','primary'):'')+'<div class="split">'+panel('Team directory','','<div class="panelbody">'+people+'</div>')+activity+'</div>';
 }
+function devicePage(){
+  const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const canPush=data.pushKey&&'serviceWorker' in navigator&&'PushManager' in window;
+  return intro('Device settings','Set up Relay on this device.')+'<div class="split">'+
+    panel('Notifications',pill(pushActive?'Enabled':'In-app alerts on',pushActive?'green':''),'<div class="panelbody setting-copy"><p>Get a device alert for support replies and missed pickup steps. Message contents stay in Relay.</p>'+(canPush?button(pushActive?'Turn off device alerts':'Enable device alerts',pushActive?'disable-notifications':'notifications','','primary'):'<p class="muted">Device alerts require the hosted app and a browser with push support.</p>')+'</div>')+
+    panel('Install Relay',installed?pill('Installed','green'):'','<div class="panelbody setting-copy"><p>'+esc(installed?'Relay is already open as an installed app.':'On Android, open Relay in Chrome. Choose Install app or Add to Home screen from the browser menu.')+'</p>'+(!installed&&installEvent?button('Install Relay','install','','primary'):'')+'</div>')+
+    (!inOffice()?panel('Collection location',gpsJob?pill('Monitoring on','green'):pill('Off'),'<div class="panelbody setting-copy"><p>Start monitoring on the collection job while parked. Relay checks the site boundary while this screen can receive location updates.</p>'+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div>'):'')+'</div>';
+}
 let returnFocus=null;
 function show(kind,id,title,body){
   modalKind=kind;modalId=id;
@@ -167,10 +185,13 @@ function jobDetail(job){
   const activelyDriving=!inOffice()&&job.step<4;
   const pickup=job.step<4?'<h3>Pickup checklist</h3><ul class="collection-list">'+[['collection confirmation','Confirm collection'],['collection photo','Attach a collection photo']].map(([item,label])=>'<li>'+pill(missing.has(item)?'Needed':'Complete or waived',missing.has(item)?'amber':'green')+'<span>'+label+'</span></li>').join('')+'</ul>':'';
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
-  const gps=activelyDriving&&job.site&&job.step>0?'<div class="actions">'+button(gpsJob===job.id?'Stop collection monitoring':'Enable collection monitoring','gps',job.id)+(data.demo?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>Location monitoring runs while this browser page is active. Test controls use sample positions.</small>':'';
+  const gps=activelyDriving&&job.site&&job.step>0?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(!data.previewOnly?button(gpsJob===job.id?'Stop collection monitoring':'Start collection monitoring','gps',job.id):'')+(data.demo?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>'+(data.previewOnly?'Try an arrival and departure using sample locations.':'Keep Relay open during monitoring. Use the app when parked.')+'</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
   const actions=inOffice()?button('Edit job','edit',job.id,'primary')+(job.issue?button('Resolve issue','resolve',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
-  const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>'<a href="/api/photo/'+esc(photo.id)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="/api/photo/'+esc(photo.id)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>').join('')+'</div>':'<small>No handover photos yet.</small>';
+  const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
+    const url=data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
+    return '<a href="'+esc(url)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(url)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
+  }).join('')+'</div>':'<small>No handover photos yet.</small>';
   show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p><div class="two"><div><small>Collection · '+esc(job.pick)+'</small>'+esc(job.from)+'</div><div><small>Delivery due · '+esc(job.due)+'</small>'+esc(job.to)+'</div></div>'+contactDetails(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo'):'')+'</div>');
 }
 function vehicle(job){
@@ -204,17 +225,60 @@ function override(scope,id){
     (active?button('Remove override','clear-override',scope+':'+id,'link'):''));
 }
 function step(job){
-  show('step',job.id,stages[job.step+1],form('step',hide('id',job.id)+hide('from',job.step)+field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'required maxlength="100"'),'Save status'));
+  const missing=job.step===2&&job.outstanding.length&&!job.pickupMuted;
+  show('step',job.id,stages[job.step+1],form('step',hide('id',job.id)+hide('from',job.step)+
+    (missing?'<div class="collection-alert"><strong>Check before leaving</strong><p>Still needed: '+esc(job.outstanding.join(' and '))+'.</p>'+check('Continue with an incomplete checklist','acknowledged',false)+'</div>':'')+
+    field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'required maxlength="100"'),'Save status'));
 }
 function checkIn(job){
   const labels=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
   show('check',job.id,'Parked check-in',form('check',hide('id',job.id)+field('Town, city or village','location',job.location,'required maxlength="100"')+'<label>Status<select name="status">'+labels.map(label=>'<option>'+label+'</option>').join('')+'</select></label>'+area('Note for the office','note','',240)+check('Flag this to the office','flag'),'Save check-in'));
 }
+async function serviceWorker(){
+  if(!('serviceWorker' in navigator)||!isSecureContext||location.protocol==='file:')return null;
+  return pushRegistration??=navigator.serviceWorker.register(globalThis.relayPreview?'preview-sw.js':'/sw.js');
+}
+function subscriptionKey(value){
+  const base=value.replace(/-/g,'+').replace(/_/g,'/');
+  return Uint8Array.from(atob(base.padEnd(Math.ceil(base.length/4)*4,'=')),character=>character.charCodeAt(0));
+}
+async function restoreNotifications(generation){
+  if(!data?.pushKey||typeof Notification==='undefined'||Notification.permission!=='granted')return;
+  try{
+    const registration=await serviceWorker(),existing=await registration?.pushManager.getSubscription();
+    if(!existing||generation!==signedInGeneration||!data)return;
+    await api('/api/action',{action:'push-subscribe',subscription:existing.toJSON()});
+    if(generation!==signedInGeneration||!data)return;
+    pushActive=true;
+    if(page==='device')render();
+  }catch{}
+}
 async function enableNotifications(){
   try{
-    const permission=typeof Notification!=='undefined'&&isSecureContext?await Notification.requestPermission():null;
-    notify(permission==='granted'?'Desktop and in-app alerts enabled.':'In-app alerts are on. Desktop alerts depend on browser support and permission.');
-  }catch{notify('In-app alerts are on. Desktop alerts are unavailable in this browser.')}
+    if(!data?.pushKey||typeof Notification==='undefined'||!isSecureContext||!('PushManager' in window))throw new Error('Device notifications are unavailable in this browser.');
+    const permission=await Notification.requestPermission();
+    if(permission!=='granted')throw new Error('Allow notifications in your browser settings to receive device alerts.');
+    await serviceWorker();
+    const registration=await navigator.serviceWorker.ready;
+    let subscription=await registration.pushManager.getSubscription();
+    if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:subscriptionKey(data.pushKey)});
+    await api('/api/action',{action:'push-subscribe',subscription:subscription.toJSON()});
+    pushActive=true;render();notify('Device notifications enabled.');
+  }catch(error){notify(error.message+' In-app alerts remain on.')}
+}
+async function disableNotifications(){
+  const registration=await serviceWorker(),subscription=await registration?.pushManager.getSubscription();
+  if(subscription){
+    await api('/api/action',{action:'push-unsubscribe',endpoint:subscription.endpoint});
+    await subscription.unsubscribe();
+  }
+  pushActive=false;render();notify('Device notifications off.');
+}
+async function installRelay(){
+  if(!installEvent){notify('In Chrome on Android, open the menu and choose Install app or Add to Home screen.');return}
+  const prompt=installEvent;installEvent=null;
+  await prompt.prompt();await prompt.userChoice;
+  if(data)render();
 }
 function stopGPS(){
   if(gpsWatch!==null)navigator.geolocation.clearWatch(gpsWatch);
@@ -283,29 +347,46 @@ async function refresh(force=false){
     if(version!==viewVersion)return;
     const initial=firstSnapshot;
     const newMessages=snapshot.jobs.flatMap(job=>incoming(job,snapshot)).filter(message=>!seen.has(message.id));
-    const warning=gpsJob?snapshot.jobs.find(job=>job.id===gpsJob)?.warning:null;
+    const watchJob=gpsJob?snapshot.jobs.find(job=>job.id===gpsJob):null;
+    const warning=watchJob?.warning;
     const newWarning=warning&&warning.at!==jobById(gpsJob)?.warning?.at;
+    const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
     if(gpsJob&&!snapshot.jobs.some(job=>job.id===gpsJob&&job.step<4))stopGPS();
-    if(initial){page=snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
+    if(initial){page=['jobs','support'].includes(initialScreen)?initialScreen:snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
     data=snapshot;
+    networkOnline=true;
     newMessages.forEach(message=>seen.add(message.id));
     if(!initial&&newMessages.length)announce(newMessages.length);
     updateView(force||initial);
     if(newWarning){
       notify(warning.text+' Pull over safely before using Relay.');
-      if(modalKind==='detail'&&modalId===gpsJob&&!document.activeElement?.matches('input,select,textarea'))jobDetail(jobById(gpsJob));
     }
-    if(initial)touch(true);
+    if(siteChanged&&modalKind==='detail'&&modalId===gpsJob&&!document.activeElement?.matches('input,select,textarea'))jobDetail(jobById(gpsJob));
+    if(initial){
+      touch(true);
+      serviceWorker().catch(()=>{});
+      restoreNotifications(++signedInGeneration);
+    }
     readSelected();
   }catch(error){
     if(error.status===401&&version===viewVersion){
       if(data||!root.querySelector('[data-form="login"]'))showLogin(data?'Your session ended. Sign in again.':'');
-    }else if(force&&version===viewVersion)notify('Relay could not connect. Please try again.');
+    }else if(version===viewVersion){
+      networkOnline=false;
+      if(data)updateCues();
+      if(force)notify('Relay could not connect. Please try again.');
+    }
   }finally{refreshing=false}
 }
 document.addEventListener('click',async event=>{
   const target=event.target.closest('[data-action]');
-  if(!target||!data)return;
+  if(!target)return;
+  if(target.dataset.action==='install'){await installRelay();return}
+  if(target.dataset.action==='preview-login'&&typeof globalThis.relayPreview==='function'){
+    try{await api('/api/login',{login:target.dataset.id,password:'relay-preview'});viewVersion++;await refresh(true)}catch(error){notify(error.message)}
+    return;
+  }
+  if(!data)return;
   const {action,id}=target.dataset,job=jobById(id);
   try{
     switch(action){
@@ -319,7 +400,8 @@ document.addEventListener('click',async event=>{
       case 'step':if(job&&job.step<4)step(job);break;
       case 'check':if(job)checkIn(job);break;
       case 'notifications':await enableNotifications();break;
-      case 'gps':if(job)toggleGPS(job);break;
+      case 'disable-notifications':await disableNotifications();break;
+      case 'gps':if(id==='stop'){stopGPS();render()}else if(job)toggleGPS(job);break;
       case 'arrive':
       case 'leave':if(job){await act('site',{id,mode:action});const updated=jobById(id);jobDetail(updated);notify(updated.warning?.text||(action==='arrive'?'Demo arrival recorded.':'Demo departure recorded.'));}break;
       case 'override-job':override('job',id);break;
@@ -362,7 +444,7 @@ document.addEventListener('submit',async event=>{
       await refresh(true);
       return;
     }
-    for(const key of ['flag','mute','confirmation','photo'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
+    for(const key of ['flag','mute','confirmation','photo','acknowledged'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
     if(kind==='staff')values.active=values.active==='yes';
     if(kind==='photo'){
       const file=values.image;
@@ -393,9 +475,24 @@ document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&data){touch(true);refresh(true)}
 });
 window.addEventListener('focus',()=>{if(data){touch();refresh()}});
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();installEvent=event;
+  if(data&&page==='device')render();
+  else if(!data){
+    const panel=root.querySelector('.loginForm');
+    if(panel&&!panel.querySelector('[data-action="install"]'))panel.insertAdjacentHTML('beforeend',button('Install Relay','install','','link'));
+  }
+});
+window.addEventListener('appinstalled',()=>{installEvent=null;if(data&&page==='device')render()});
+window.addEventListener('offline',()=>{networkOnline=false;if(data)updateCues()});
+window.addEventListener('online',()=>{if(data)refresh()});
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
+  if(data&&event.data?.type==='relay-navigate'&&['jobs','support'].includes(event.data.screen))setPage(event.data.screen);
+});
 window.addEventListener('pagehide',()=>{
   if(data)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'presence',tab,closed:true})}).catch(()=>{});
   stopGPS();
 });
 setInterval(()=>{if(data)refresh()},3500);
+serviceWorker().catch(()=>{});
 refresh(true);

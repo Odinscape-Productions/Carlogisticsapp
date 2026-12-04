@@ -1,252 +1,1055 @@
 <!doctype html>
 <html lang="en-GB">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Relay Dispatch Demo</title>
-<style>
-:root{font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:#17243a;background:#edf1f5;--navy:#101d31;--blue:#1658dc;--muted:#56667a;--line:#e1e7ef}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #45aafa;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:36px;letter-spacing:-1.6px;line-height:1.12}h2{font-size:20px;letter-spacing:-.4px}h3{font-size:15px}small,.muted{color:var(--muted)}small{display:block;font-size:13px}.brand{display:flex;gap:11px;align-items:center;font-size:21px;font-weight:750;letter-spacing:-.5px}.mark{display:grid;place-items:center;width:38px;height:38px;background:#3476fa;color:white;border-radius:11px;font-weight:900}.primary,.soft,.nav,.link{border:0;border-radius:9px;padding:10px 14px;font-weight:650}.primary{background:var(--blue);color:white}.primary:hover{background:#1049b9}.soft{background:#eaf0fa;color:#173c78}.soft:hover{background:#dbe7fa}.link{background:transparent;color:#1653c5;padding:6px 0;text-align:left}.login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr)}.hero{background:#101d31;color:#f5f8ff;display:flex;flex-direction:column;padding:clamp(30px,6vw,88px);justify-content:space-between;min-height:620px;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;width:500px;height:500px;right:-185px;bottom:-170px;border:1px solid #25467b;border-radius:50%;box-shadow:0 0 0 45px #142642,0 0 0 90px #14243d,0 0 0 135px #132239;pointer-events:none}.hero>*{z-index:1}.hero h1{font-size:clamp(48px,7vw,100px);max-width:690px;letter-spacing:-.06em}.hero p{color:#b7c9e7;max-width:390px;margin-top:20px;font-size:18px}.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.16em;font-weight:750;color:#526580}.hero .eyebrow{color:#8db4ff;margin-bottom:14px}.loginPane{display:grid;place-items:center;padding:35px;background:#f8fafd}.loginForm{width:min(100%,390px)}.loginForm h2{font-size:30px;margin-bottom:8px}.form{display:grid;gap:12px;margin-top:16px}.form label{display:grid;gap:5px;font-weight:600}.form :is(input,select,textarea),.filter{width:100%;padding:10px 11px;border:1px solid #cbd6e5;border-radius:8px;background:#fff;color:#17243a;min-width:0}.form textarea{resize:vertical}.demo,.notice{background:#eaf1ff;border-radius:10px;padding:13px;color:#274469;font-size:13px;margin-top:17px}.demo button{margin-right:8px}.error{color:#a9252b}.app{display:grid;grid-template-columns:226px minmax(0,1fr);min-height:100vh}.side{background:var(--navy);color:#f3f7ff;padding:25px 16px;display:flex;flex-direction:column;gap:10px}.side .brand{margin:0 0 30px 5px}.side .eyebrow{color:#9eacc3;margin:9px 10px}.side .nav{text-align:left;background:transparent;color:#c5d2ea;display:flex;gap:12px;align-items:center}.side .nav:hover,.side .nav[aria-current]{background:#233b61;color:white}.side .end{margin-top:auto}.main{min-width:0}.top{display:flex;justify-content:space-between;align-items:center;background:#fff;border-bottom:1px solid var(--line);padding:14px clamp(14px,3vw,38px);gap:15px}.topright,.actions,.toolbar,.panelhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.topright{justify-content:flex-end}.avatar{display:inline-grid;place-items:center;width:34px;height:34px;background:#e8effe;color:#1a4cb0;border-radius:50%;font-weight:750;font-size:12px}.wrap{padding:28px clamp(14px,3vw,38px) 42px;max-width:1550px;margin:auto}.intro{display:flex;align-items:end;justify-content:space-between;gap:14px;margin-bottom:20px}.intro p{margin-top:7px}.label{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.1em;color:#496181;margin-bottom:7px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:21px 0}.card,.panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #10234706}.card{padding:16px}.metric{font-size:32px;line-height:1.1;margin:6px 0;font-weight:760;letter-spacing:-1px}.tile{font-size:14px;font-weight:620}.split{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(260px,1fr);gap:15px;margin-bottom:15px}.panelhead{padding:15px 17px;justify-content:space-between}.panelbody{padding:0 17px 16px}.panelbody:has(.event){padding-bottom:4px}.pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border-radius:24px;padding:4px 9px;background:#edf1f6;color:#455674;font-size:12px;font-weight:700}.blue{background:#e8efff;color:#194dbd}.green{background:#ddf5e9;color:#106547}.amber{background:#fff0d3;color:#80500b}.red{background:#ffe7e6;color:#a23032}.event{padding:12px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px}.event:last-child{border-bottom:0}.event .avatar{flex:none}.event small{margin-top:3px}.event button{margin-top:3px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:12px 16px;border-top:1px solid var(--line);white-space:nowrap}th{background:#f6f8fb;font-size:12px;color:#53647b;text-transform:uppercase;letter-spacing:.05em}td small{padding-top:3px}.toolbar input{width:180px}.toolbar select{width:auto}.jobs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.jobcard{padding:17px}.jobcard .actions{margin-top:14px}.jobcard h2{margin:5px 0 10px}.jobcard p{margin:5px 0}.callout{margin-bottom:15px;padding:11px 14px;background:#e1ecfc;border-radius:9px;color:#294b77}.empty{padding:16px;color:#56667a}.chat{display:grid;gap:10px;margin:13px 0;max-height:300px;overflow:auto}.msg{padding:10px 12px;border-radius:10px;background:#edf2f9;max-width:89%;overflow-wrap:anywhere}.msg.mine{justify-self:end;background:#e0ebff}.photos{display:flex;gap:10px;flex-wrap:wrap}.photos a{color:#174ea9}.photos img{display:block;object-fit:cover;width:110px;height:76px;border-radius:8px}dialog{border:1px solid var(--line);border-radius:16px;box-shadow:0 15px 70px #101d3160;width:min(550px,calc(100vw - 26px));max-height:90vh;color:#17243a;padding:20px}dialog::backdrop{background:#0d183580}dialog .panelhead{padding:0 0 8px}.two{display:grid;grid-template-columns:1fr 1fr;gap:11px}.toast{position:fixed;bottom:16px;right:16px;background:#101d31;color:white;border-radius:9px;padding:10px 14px;z-index:2}.toast:empty{display:none}
-@media(max-width:1050px){.app{grid-template-columns:175px minmax(0,1fr)}.side{padding:22px 11px}.split{grid-template-columns:minmax(0,1.35fr) minmax(225px,1fr)}th,td{padding:10px}}
-@media(max-width:750px){.login{grid-template-columns:1fr}.hero{min-height:255px;gap:23px;padding:25px}.hero h1{font-size:47px}.hero p{font-size:15px;margin-top:8px}.hero>small{display:none}.loginPane{padding:25px 18px}.app{display:block}.side{flex-direction:row;align-items:center;overflow:auto;padding:8px;gap:4px}.side .brand{margin:0 6px 0 0}.side .brand span:last-child,.side .eyebrow,.side .end{display:none}.side .nav{flex:none;padding:8px;font-size:13px}.side .nav span{display:none}.top{padding:9px 12px;font-size:13px}.wrap{padding:18px 12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.split,.jobs{grid-template-columns:1fr}.intro{align-items:center}.intro h1{font-size:29px}.panelhead{padding:12px}.topright .avatar{display:none}}
-.arrival{min-width:0}.arrival .panelhead{align-items:center}.arrivalhead,.arrivalrow{display:grid;grid-template-columns:minmax(100px,1.05fr) minmax(100px,1.1fr) minmax(82px,.9fr) 42px;align-items:center;gap:9px;padding:11px 13px}.arrivalrow{border-top:1px solid #2d405a;min-height:62px}.arrivalhead{font-size:10px;font-weight:750;letter-spacing:.095em;text-transform:uppercase;color:#bac9de}.arrivals{background:#142339;color:#f5f8ff;border-radius:0 0 13px 13px;overflow:hidden}.arrivals small{color:#b9c8dc}.arrivalrow .location{font-weight:750;color:#ffd78f;overflow-wrap:anywhere}.arrivalrow .due{font:700 15px/1.3 Consolas,monospace;white-space:nowrap}.arrivals .link{color:#c0d7ff;font-size:12px;padding:4px 0}.arrivals .empty{color:#c4d1e2}.arrival .pill{white-space:normal}.save-feedback{color:#a9252b;font-size:13px}.save-feedback:empty{display:none}dialog .save-feedback:not(:empty){margin-top:8px}.notice{margin-top:0}.arrivals .full-only{display:none}.arrival.full .arrivalhead,.arrival.full .arrivalrow{grid-template-columns:minmax(125px,1fr) minmax(125px,1fr) minmax(105px,1fr) minmax(78px,.65fr) 45px}.arrival.full .full-only{display:block}@media(max-width:520px){.arrival.full .arrivalhead,.arrival.full .arrivalrow,.arrivalhead,.arrivalrow{grid-template-columns:minmax(74px,1fr) minmax(78px,1.1fr) minmax(68px,.85fr) 33px;gap:5px;padding:10px 9px}.arrival.full .full-only{display:none}.arrival .pill{font-size:11px;padding:3px 5px}.arrivalrow small{font-size:11px}}
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#112945">
+  <title>Relay Dispatch Interactive Preview</title>
+  <link rel="icon" href="public/relay-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="public/relay-192.png">
+  <link rel="manifest" href="preview.webmanifest">
+  <style>
+:root {
+  color-scheme:light;
+  --ink:#142842;--muted:#53677d;--blue:#1854b6;--navy:#112945;--nav-active:#24476d;
+  --canvas:#f1f5f9;--paper:#fff;--line:#d9e3ed;--focus:#0e79d7;--positive:#146047;
+  font:16px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;
+  color:var(--ink);background:var(--canvas);
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0 }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(1.85rem,3.1vw,2.8rem);letter-spacing:-.048em;line-height:1.08 }
+h2 { font-size:1.14rem;letter-spacing:-.023em;line-height:1.25 }
+h3 { font-size:.97rem;line-height:1.35 }
+p { overflow-wrap:anywhere }
+small,.muted { color:var(--muted) }
+small { display:block;font-size:.82rem;line-height:1.4 }
+button,input,select,textarea { font:inherit }
+button,a { touch-action:manipulation }
+button { cursor:pointer }
+button:disabled { opacity:.65;cursor:wait }
+:where(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid var(--focus);outline-offset:3px }
+a { color:#124c9f }
+.skip { position:fixed;z-index:10;inset:8px auto auto 12px;transform:translateY(-150%);background:#fff;padding:10px 14px;border-radius:8px }
+.skip:focus { transform:none }
+.brand { display:flex;gap:11px;align-items:center;font-weight:740;letter-spacing:-.035em;font-size:1.22rem;white-space:nowrap }
+.mark { display:grid;place-items:center;width:37px;height:37px;border-radius:11px;background:#d7f6eb;color:#104e43;font-weight:860;font-size:1.2rem;flex:none }
+.eyebrow,.label { font-size:.72rem;text-transform:uppercase;letter-spacing:.13em;font-weight:750 }
+.label { color:#526e87;margin-bottom:8px }
+.primary,.soft,.link,.nav { min-height:42px;border:1px solid transparent;border-radius:9px;padding:8px 12px;font-size:.88rem;font-weight:670;line-height:1.2 }
+.primary { background:var(--blue);color:white;box-shadow:0 1px 1px #10387025 }
+.primary:hover { background:#104593 }
+.soft { background:#e8eff9;color:#1b477c;border-color:#d9e5f5 }
+.soft:hover { background:#dbe9fb }
+.link { background:transparent;color:#1451a6;padding:6px 4px;text-align:left }
+.link:hover { color:#143c76;text-decoration:underline }
+.login { min-height:100dvh;display:grid;grid-template-columns:1.15fr minmax(360px,.85fr);background:#fff }
+.hero { display:grid;align-content:space-between;min-height:620px;gap:35px;padding:clamp(32px,7vw,98px);background:radial-gradient(ellipse at 84% 68%,#264e72 0%,#112945 55%);color:#fff }
+.hero h1 { font-size:clamp(3.1rem,7.4vw,7rem);letter-spacing:-.076em;line-height:.96 }
+.hero p { max-width:390px;margin-top:18px;color:#c3d8ed;font-size:1.08rem }
+.hero-route { display:flex;gap:13px;align-items:center;color:#c3d8ed;font-size:.83rem;font-weight:670;max-width:390px }
+.hero-route i { position:relative;flex:1;border-top:1px dashed #8bb3c5 }
+.hero-route i::after,.hero-route i::before { content:"";position:absolute;top:-5px;width:8px;height:8px;border-radius:100%;background:#71e0bf }
+.hero-route i::after { right:0 }
+.loginPane { display:grid;place-items:center;padding:30px;background:#fff }
+.loginForm { width:min(100%,390px) }
+.loginForm h2 { font-size:1.86rem;margin-bottom:8px }
+.loginForm .form { margin-top:22px }
+.demo { margin-top:18px;padding:12px;background:#eaf1fb;border-radius:10px;color:#254c74;font-size:.87rem }
+.app { min-height:100dvh;display:grid;grid-template-columns:225px minmax(0,1fr) }
+.side { position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:25px;padding:24px 14px 20px;background:var(--navy);color:white }
+.side .brand { margin:0 0 0 2px }
+.side nav { display:grid;gap:4px }
+.side .nav { display:flex;gap:12px;align-items:center;text-align:left;background:transparent;color:#cadbeb;min-height:45px }
+.side .nav:hover,.side .nav[aria-current] { background:var(--nav-active);color:#fff }
+.side .nav[aria-current] { border-inline-start:3px solid #6fe2bd }
+.side .nav:focus-visible { outline-color:#86dbff }
+.side .nav span[aria-hidden] { width:20px;font-size:1.1rem;text-align:center }
+.side .end { margin-top:auto;color:#9cb5cb;padding:0 6px }
+.nav-count { display:inline-grid;place-items:center;min-width:22px;height:22px;margin-left:auto;padding:0 5px;border-radius:20px;background:#ffe0a5;color:#4f3109;font-size:.74rem }
+.main { min-width:0 }
+.focus-target:focus { outline:0 }
+.top { min-height:61px;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border-bottom:1px solid var(--line);padding:8px clamp(16px,3vw,38px) }
+.topright,.actions,.toolbar,.panelhead,.presence { display:flex;gap:9px;align-items:center;flex-wrap:wrap }
+.topright { justify-content:flex-end;font-size:.87rem }
+.wrap { max-width:1500px;margin:auto;padding:25px clamp(15px,3vw,38px) 40px }
+.intro { display:flex;justify-content:space-between;align-items:end;gap:15px;margin-bottom:19px }
+.intro p { margin-top:7px }
+.stats { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0 }
+.card,.panel { background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 3px #172c4607;min-width:0 }
+.card { padding:15px }
+.tile { font-size:.92rem;font-weight:640 }
+.metric { font-size:clamp(1.65rem,3.2vw,2.12rem);line-height:1.18;margin:5px 0;font-weight:780;letter-spacing:-.045em }
+.split { display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,1fr);gap:14px;margin-bottom:15px;align-items:start }
+.split > .panel:only-child { grid-column:1/-1 }
+.panelhead { justify-content:space-between;padding:11px 15px;min-height:58px }
+.panelhead label { font-size:.82rem }
+.panelbody { padding:0 15px 14px }
+.panelbody:has(.event) { padding-bottom:4px }
+.event { padding:11px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px }
+.event:last-child { border-bottom:0 }
+.event small { margin-top:3px }
+.avatar { display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#e7f0fc;color:#1b4f93;font-weight:770;flex:none }
+.pill { display:inline-flex;align-items:center;justify-content:center;border-radius:40px;background:#edf2f7;color:#405673;padding:4px 9px;font-size:.75rem;line-height:1.25;font-weight:720 }
+.blue { background:#e5efff;color:#194b9e }
+.green { background:#def5eb;color:#155d47 }
+.amber { background:#fff0cc;color:#794709 }
+.callout,.alert-banner,.collection-alert { border-radius:10px;padding:10px 12px;margin-bottom:14px }
+.callout,.alert-banner { background:#e7f0ff;color:#264c7b;border:1px solid #d1e0f8 }
+.alert-banner { display:flex;justify-content:space-between;align-items:center;gap:10px }
+.alert-banner:empty { display:none }
+.alert-banner .link { flex:none }
+.arrivals { background:#142d4a;color:#fff;border-radius:0 0 13px 13px;overflow:hidden }
+.arrivalhead,.arrivalrow { display:grid;grid-template-columns:minmax(79px,1fr) minmax(85px,1.1fr) minmax(78px,.92fr) 44px;align-items:center;gap:9px;padding:9px 12px }
+.arrival.full .arrivalhead,.arrival.full .arrivalrow { grid-template-columns:minmax(125px,1fr) minmax(125px,1fr) minmax(95px,.9fr) minmax(80px,.8fr) 45px }
+.arrivalhead { font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:#c8d8e8;font-weight:740;min-height:35px }
+.arrivalrow { border-top:1px solid #35506b;min-height:62px;font-size:.91rem }
+.arrivalrow small,.arrivals .empty { color:#c2d4e6 }
+.arrivals .location { color:#ffe29e;font-weight:740;overflow-wrap:anywhere }
+.arrivals .due { font:750 .94rem/1.25 Consolas,monospace }
+.arrivals .link { color:#d5e8fc;font-size:.78rem;min-height:38px }
+.arrivals .full-only { display:none }
+.arrival.full .full-only { display:block }
+.tablewrap { overflow:auto;overscroll-behavior-x:contain }
+.tablewrap:focus-visible { outline-offset:-3px }
+table { border-collapse:collapse;width:100%;text-align:left }
+th,td { padding:11px 13px;border-top:1px solid var(--line);vertical-align:middle }
+th { background:#f2f6fb;color:#536882;font-size:.73rem;text-transform:uppercase;letter-spacing:.055em }
+td { font-size:.9rem }
+td small { margin-top:3px }
+.toolbar .filter { width:min(230px,100%) }
+.empty { padding:14px;color:var(--muted) }
+.jobs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px }
+.jobcard h2 { margin:7px 0;font-size:1.18rem }
+.jobcard p { margin:5px 0 }
+.jobcard .actions { margin-top:13px }
+.inbox { display:grid;grid-template-columns:minmax(220px,.8fr) minmax(0,1.45fr);gap:14px;align-items:start }
+.inbox-list { display:grid;gap:6px;padding:0 11px 12px;max-height:68vh;overflow:auto }
+.inbox-item { width:100%;display:grid;justify-items:start;gap:4px;min-height:65px;text-align:left;color:var(--ink);background:#f2f6fb;border:1px solid transparent;border-radius:9px;padding:11px }
+.inbox-item[aria-current] { background:#e7f0ff;border-color:#6791cd }
+.inbox-item small { overflow-wrap:anywhere }
+.inbox-thread .panelbody { padding:0 15px 16px }
+.chat { display:grid;gap:10px;align-content:start;margin:11px 0;min-height:160px;max-height:360px;overflow:auto;background:#f6f9fc;border:1px solid var(--line);border-radius:10px;padding:10px }
+.msg { border-radius:10px;padding:8px 11px;background:#eaf0f7;max-width:90%;overflow-wrap:anywhere;font-size:.9rem }
+.msg.mine { justify-self:end;background:#deebff }
+.msg small { display:inline }
+.form { display:grid;gap:11px;margin-top:10px;min-width:0 }
+.form label { display:grid;gap:5px;font-weight:620;font-size:.89rem }
+.form :is(input,select,textarea),.filter,.inbox select { min-width:0;width:100%;border:1px solid #b9c9db;border-radius:8px;background:#fff;color:var(--ink);padding:9px 10px;font-size:1rem }
+.inbox select { width:auto;font-size:.82rem;max-width:100% }
+.form textarea { resize:vertical }
+.form .choice { display:flex;align-items:center;gap:9px;min-height:36px }
+.form .choice input { width:20px;height:20px;margin:0 }
+.form summary { cursor:pointer;font-size:.91rem;font-weight:640;padding:8px 0 }
+.form .primary { justify-self:start }
+.loginForm .form .primary { justify-self:stretch }
+.save-feedback { color:#972c32;font-size:.86rem }
+.save-feedback:empty { display:none }
+dialog { width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 30px);margin:auto;padding:17px;border:1px solid var(--line);border-radius:15px;color:var(--ink);box-shadow:0 15px 55px #13254756;overscroll-behavior:contain }
+dialog::backdrop { background:#11274391 }
+dialog .panelhead { padding:0 0 6px;min-height:40px }
+.two,.vehicle-info { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px }
+.vehicle-info div { overflow-wrap:anywhere }
+.photos { display:flex;gap:11px;flex-wrap:wrap }
+.photos a { border-radius:8px;overflow:hidden;font-size:.81rem }
+.photos img { display:block;width:108px;height:73px;object-fit:cover;border-radius:8px }
+.collection-list { display:grid;gap:6px;padding:0;list-style:none;margin:0 }
+.collection-list li { display:flex;align-items:center;gap:8px;font-size:.91rem }
+.collection-list .pill { flex:none }
+.collection-alert { background:#fff1cf;border:1px solid #ebd6a0;color:#67430b;margin:0 }
+.setting-copy { display:grid;gap:11px;justify-items:start }
+.toast { position:fixed;right:14px;bottom:14px;max-width:min(440px,calc(100vw - 28px));z-index:8;background:#112945;color:#fff;border-radius:10px;padding:11px 14px;font-size:.92rem;pointer-events:none;box-shadow:0 4px 16px #132b4b35 }
+.toast:empty { display:none }
+@media(max-width:1080px){
+  .app { grid-template-columns:178px minmax(0,1fr) }
+  .side { padding-inline:10px }
+  .side .brand { font-size:1.02rem }
+  .split { grid-template-columns:minmax(0,1.45fr) minmax(205px,1fr) }
+  th,td { padding-inline:9px }
+}
+@media(max-width:790px){
+  .app { display:block }
+  .side { position:static;height:auto;padding:8px 10px;gap:9px;flex-direction:row;align-items:center;overflow:auto }
+  .side .brand span:last-child,.side .end { display:none }
+  .side nav { display:flex;gap:4px }
+  .side .nav { white-space:nowrap;padding-inline:8px }
+  .side .nav[aria-current] { border-inline-start-width:1px;border-bottom:2px solid #6fe2bd }
+  .side .nav span[aria-hidden] { display:none }
+  .driver-app .side { position:fixed;inset:auto 0 0;z-index:3;justify-content:center;padding:6px 8px max(6px,env(safe-area-inset-bottom));box-shadow:0 -3px 14px #11294530 }
+  .driver-app .side .brand { display:none }
+  .driver-app .side nav { width:100%;max-width:500px;justify-content:space-around }
+  .driver-app .side .nav { flex:1;justify-content:center;min-height:47px }
+  .driver-app .wrap { padding-bottom:calc(84px + env(safe-area-inset-bottom)) }
+  .driver-app .nav-count { margin:0 }
+  .toast { bottom:calc(67px + env(safe-area-inset-bottom)) }
+  .top { min-height:52px;padding:5px 13px }
+  .topright .account-name { display:none }
+  .wrap { padding:17px 11px 34px }
+  .split,.inbox { grid-template-columns:minmax(0,1fr) }
+  .inbox-list { max-height:240px }
+  .jobs { grid-template-columns:minmax(0,1fr) }
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 }
+  .hero { min-height:auto;padding:26px 17px;gap:20px }
+  .hero h1 { font-size:clamp(2.8rem,9vw,4.8rem) }
+  .hero p { margin-top:11px;font-size:1rem }
+  .hero-route { display:none }
+  .login { grid-template-columns:1fr;align-content:start }
+  .loginPane { padding:21px 16px }
+  .intro { align-items:flex-start }
+  .intro p { font-size:.92rem }
+  .intro .primary { white-space:nowrap }
+  .tablewrap table { min-width:540px }
+  .jobcard .actions button { min-height:45px }
+  .inbox-thread { scroll-margin-top:9px }
+}
+@media(max-width:460px){
+  .arrival.full .arrivalhead,.arrival.full .arrivalrow,.arrivalhead,.arrivalrow { grid-template-columns:minmax(68px,1fr) minmax(78px,1.05fr) minmax(65px,.85fr) 40px;gap:6px;padding-inline:8px }
+  .arrival.full .full-only { display:none }
+  .arrivalrow { font-size:.81rem }
+  .arrivalrow small { font-size:.72rem }
+  .form .primary { justify-self:stretch;min-height:45px }
+  .panelhead label { flex:1 }
+  .collection-list .pill { max-width:102px }
+}
+
 </style>
-<body>
-<div id="root"></div><dialog id="modal" aria-labelledby="modal-title"></dialog><div id="toast" class="toast" role="status"></div>
-<script>
-'use strict';
-const root = document.querySelector('#root');
-const modal = document.querySelector('#modal');
-const key = 'relay-dispatch-demo-v1';
-const day = new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/London'}).format();
-const labels = ['Assigned','On way to collect','Collected','In transit','Delivered'];
-const roles = {admin:'Office admin',office:'Office staff',driver:'Driver'};
-const seed = {
-  online:true, users:[
-    {id:'admin',name:'Morgan Ellis',login:'office',password:'relay-demo',role:'admin',active:true},
-    {id:'agent',name:'Alex West',login:'desk',password:'relay-demo',role:'office',active:true},
-    {id:'jamie',name:'Jamie Cole',login:'driver',password:'relay-demo',role:'driver',active:true},
-    {id:'taylor',name:'Taylor Reed',login:'taylor',password:'relay-demo',role:'driver',active:true},
-    {id:'sam',name:'Sam Hayes',login:'sam',password:'relay-demo',role:'driver',active:true}
-  ], jobs:[
-    {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',driver:'jamie',step:3,location:'Pontefract',check:'',issue:''},
-    {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',driver:'taylor',step:2,location:'Sheffield',check:'Waiting at collection',issue:'Collection contact has asked for a callback.'},
-    {id:'RL-1044',car:'Audi A4 Avant',plate:'DEMO 044',from:'Wakefield',to:'Harrogate',pick:'12:15',due:'15:00',driver:'sam',step:1,location:'Outwood',check:'',issue:''},
-    {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',driver:'jamie',step:0,check:'',issue:''},
-    {id:'RL-1041',car:'MINI Cooper',plate:'DEMO 041',from:'Leeds',to:'Wakefield',pick:'08:30',due:'11:15',driver:'sam',step:4,check:'',issue:''}
-  ], threads:{'RL-1043':{request:true,owner:'',messages:[{by:'Taylor Reed',text:'I am parked at collection. Could someone follow up with the collection contact?'}]}}
-};
-function load() {
-  let saved;
-  try { saved=JSON.parse(localStorage.getItem(key)) } catch {}
-  const data=saved||structuredClone(seed);
-  for(const job of data.jobs){
-    if(job.pos&&!job.location)job.location=seed.jobs.find(sample=>sample.id===job.id)?.location||'';
-    delete job.pos;
-    delete job.age;
+  <script type="module">
+{
+
+const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
+const office = user => user.role !== 'driver';
+const mayManage = user => ['owner','admin'].includes(user.role);
+const STALE = 5 * 60_000;
+const checkIns=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
+
+function requireThat(value,message,status=400){
+  if(!value)throw Object.assign(new Error(message),{status});
+}
+function text(value,max=160){
+  requireThat(value==null||typeof value==='string','Invalid text field.');
+  const result=(value??'').trim();
+  requireThat(result.length<=max,'A text field is too long.');
+  return result;
+}
+function allowedJob(state,user,id){
+  const job=state.jobs.find(job=>job.id===id);
+  requireThat(job&&(office(user)||job.driver===user.id),'Job unavailable.',404);
+  return job;
+}
+function logEvent(state,user,event,subject='',now=Date.now()){
+  state.audit.unshift({user:user.name,event,subject,at:now});
+  state.audit=state.audit.slice(0,500);
+}
+function threadFor(state,job){
+  return state.threads[job.id]??={owner:'',status:'open',messages:[]};
+}
+function writeMessage(state,thread,user,side,message,now){
+  thread.messages.push({id:state.nextMessage++,name:user,side,text:message,at:now});
+}
+function effectiveRules(job,driver,now){
+  const current=rule=>rule&&rule.until>now?rule:{};
+  const perJob=current(job.override);
+  const perDriver=current(driver?.override);
+  return {
+    confirmation:perJob.confirmation||perDriver.confirmation||false,
+    photo:perJob.photo||perDriver.photo||false,
+    mute:perJob.mute||perDriver.mute||false
+  };
+}
+function outstanding(job,driver,now){
+  const rules=effectiveRules(job,driver,now);
+  return [
+    ...(!rules.confirmation&&job.step<2?['collection confirmation']:[]),
+    ...(!rules.photo&&!job.photos.some(photo=>photo.stage==='Collection')?['collection photo']:[])
+  ];
+}
+function clearCompletedWarning(job,driver,now){
+  if(job.warning&&!outstanding(job,driver,now).length){
+    if(job.issue===job.warning.text)job.issue='';
+    delete job.warning;
   }
-  return data;
 }
-let db=load(), user=null, page='overview', query='', filter='', toastTimer;
+function distance(a,b){
+  const radians=degrees=>degrees*Math.PI/180;
+  const dLat=radians(b.lat-a.lat),dLon=radians(b.lon-a.lon);
+  const part=Math.sin(dLat/2)**2+Math.cos(radians(a.lat))*Math.cos(radians(b.lat))*Math.sin(dLon/2)**2;
+  return 2*6371000*Math.asin(Math.sqrt(Math.min(1,part)));
+}
+function positionEvent(state,job,user,input,now){
+  const test=input.mode==='arrive'||input.mode==='leave';
+  requireThat(!test||state.demo,'Demo controls are disabled.',403);
+  requireThat(job.site,'Set collection coordinates in the job before starting location checks.');
+  if(job.step===0||job.step>=4)return;
+  const lat=test?job.site.lat+(input.mode==='leave'?0.01:0):input.lat;
+  const lon=test?job.site.lon:input.lon;
+  const accuracy=test?5:input.accuracy;
+  requireThat(Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lon)&&Math.abs(lon)<=180&&Number.isFinite(accuracy)&&accuracy>=0,'Invalid location reading.');
+  if(accuracy>100)return;
+  const metres=distance(job.site,{lat,lon});
+  job.siteState??={inside:false, outside:0};
+  if(metres+accuracy<=job.site.radius){
+    job.siteState={inside:true,outside:0};
+    return;
+  }
+  if(!job.siteState.inside||metres-accuracy<=job.site.radius)return;
+  job.siteState.outside++;
+  if(!test&&job.siteState.outside<2)return;
+  job.siteState={inside:false,outside:0,departed:true};
+  warnPickup(state,job,user,now,test,'Left collection site.');
+}
+function warnPickup(state,job,driver,now,test,prefix){
+  const missing=outstanding(job,driver,now);
+  if(!missing.length||effectiveRules(job,driver,now).mute||job.warning)return;
+  job.warning={text:prefix+' Still needed: '+missing.join(' and ')+'.',at:now,test};
+  job.issue=job.warning.text;
+  logEvent(state,driver,test?'Simulated pickup departure alert':'Pickup departure alert',job.id,now);
+}
+function newId(state){return 'RL-'+state.nextJob++}
+function editJob(state,user,input,now){
+  requireThat(office(user),'Office access required.',403);
+  const original=input.id?allowedJob(state,user,input.id):null;
+  const fields=Object.fromEntries(['car','plate','from','to','driver','client','clientContact','collectionContact','deliveryContact','notes'].map(key=>[key,text(input[key],key==='notes'?500:160)]));
+  const pick=text(input.pick,5),due=text(input.due,5);
+  const clock=/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+  requireThat(fields.car&&fields.plate&&fields.from&&fields.to&&fields.client&&clock.test(pick)&&clock.test(due)&&due>=pick,'Enter vehicle, client and route details, with delivery due at or after collection.');
+  requireThat(state.users.some(person=>person.id===fields.driver&&person.role==='driver'&&(person.active||person.id===original?.driver)),'Choose an available driver.');
+  let site=null;
+  if(text(input.latitude,24)||text(input.longitude,24)){
+    const lat=Number(input.latitude),lon=Number(input.longitude),radius=Number(input.radius||150);
+    requireThat(text(input.latitude,24)&&text(input.longitude,24)&&Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lon)&&Math.abs(lon)<=180&&Number.isFinite(radius)&&radius>=75&&radius<=500,'Enter valid collection coordinates and a radius between 75 and 500 metres.');
+    site={lat,lon,radius};
+  }
+  const job=original||{id:newId(state),step:0,photos:[],location:'',check:'',issue:''};
+  if(job.driver!==fields.driver){job.location='';job.check='';job.checkNote='';job.locationAt=null;job.siteState=null}
+  if(JSON.stringify(job.site??null)!==JSON.stringify(site))job.siteState=null;
+  Object.assign(job,fields,{pick,due,site});
+  if(!original)state.jobs.push(job);
+  logEvent(state,user,original?'Edited job':'Created job',job.id,now);
+}
+function applyAction(state,user,input,now=Date.now()){
+  requireThat(input&&typeof input==='object','Invalid request.');
+  const action=input.action;
+  if(action==='job'){editJob(state,user,input,now);return}
+  if(action==='availability'){
+    requireThat(office(user),'Office access required.',403);
+    user.available=input.available===true;
+    logEvent(state,user,user.available?'Available for support':'Unavailable for support','',now);
+    return;
+  }
+  if(action==='override'){
+    requireThat(user.role==='owner','Owner access required.',403);
+    const target=input.scope==='driver'?state.users.find(person=>person.id===input.id&&person.role==='driver'):allowedJob(state,user,input.id);
+    requireThat(target,'Override target unavailable.',404);
+    if(input.clear===true){delete target.override;logEvent(state,user,'Removed pickup override',target.id,now);return}
+    const reason=text(input.reason,240),hours=Number(input.hours);
+    requireThat(reason&&Number.isInteger(hours)&&hours>=1&&hours<=168,'Enter a reason and a duration between 1 and 168 hours.');
+    requireThat(input.mute===true||input.confirmation===true||input.photo===true,'Choose at least one exception.');
+    target.override={reason,until:now+hours*3_600_000,mute:input.mute===true,confirmation:input.confirmation===true,photo:input.photo===true};
+    const changedJobs=input.scope==='driver'?state.jobs.filter(job=>job.driver===target.id):[target];
+    for(const job of changedJobs)clearCompletedWarning(job,state.users.find(person=>person.id===job.driver),now);
+    logEvent(state,user,'Set pickup override',target.id+' · '+reason,now);
+    return;
+  }
+  const job=allowedJob(state,user,input.id);
+  const driver=state.users.find(person=>person.id===job.driver);
+  const isDriver=!office(user);
+  switch(action){
+    case 'step':{
+      requireThat(isDriver&&job.step<4,'Only the assigned driver can update this job.',403);
+      requireThat(Number(input.from)===job.step,'The job status changed. Reopen the job and try again.',409);
+      const place=text(input.location,100);
+      requireThat(place,'Enter a town, city or village.');
+      if(job.step===2&&outstanding(job,driver,now).length&&!effectiveRules(job,driver,now).mute){
+        requireThat(input.acknowledged===true,'Review the unfinished collection checklist before continuing.',409);
+        warnPickup(state,job,user,now,false,'Delivery started before the collection checklist was complete.');
+      }
+      job.step++;
+      job.location=place;job.locationAt=now;job.check='';job.checkNote='';
+      clearCompletedWarning(job,driver,now);
+      logEvent(state,user,stages[job.step],job.id,now);
+      break;
+    }
+    case 'check':{
+      requireThat(isDriver&&job.step<4,'Only the assigned driver can check in.',403);
+      const place=text(input.location,100),note=text(input.note,240);
+      requireThat(place&&checkIns.includes(input.status),'Enter a location and choose a check-in status.');
+      job.location=place;job.locationAt=now;job.check=input.status;job.checkNote=note;
+      if(input.flag===true)job.issue=note||input.status;
+      logEvent(state,user,'Parked check-in',job.id,now);
+      break;
+    }
+    case 'site':
+      requireThat(isDriver,'Only the assigned driver can report location.',403);
+      positionEvent(state,job,user,input,now);
+      break;
+    case 'resolve':
+      requireThat(!isDriver,'Office access required.',403);
+      job.issue='';delete job.warning;
+      logEvent(state,user,'Resolved job issue',job.id,now);
+      break;
+    case 'send':{
+      const message=text(input.message,1200);
+      requireThat(message,'Write a message first.');
+      const thread=threadFor(state,job);
+      if(!thread.owner&&!isDriver)thread.owner=user.id;
+      thread.status=thread.owner?'claimed':'open';
+      writeMessage(state,thread,user.name,isDriver?'driver':'office',message,now);
+      break;
+    }
+    case 'read':{
+      const thread=state.threads[job.id];
+      const latest=thread?.messages.at(-1)?.id||0;
+      const receipts=state.read[user.id]??={};
+      requireThat(Number.isSafeInteger(input.through)&&input.through>=0,'Invalid message marker.');
+      receipts[job.id]=Math.max(receipts[job.id]||0,Math.min(latest,input.through));
+      break;
+    }
+    case 'claim':{
+      requireThat(!isDriver,'Office access required.',403);
+      const thread=threadFor(state,job);
+      requireThat(thread.status!=='claimed'||thread.owner===user.id,'Another team member has picked up this conversation.',409);
+      thread.owner=user.id;thread.status='claimed';
+      break;
+    }
+    case 'close-chat':{
+      requireThat(!isDriver,'Office access required.',403);
+      threadFor(state,job).status='closed';
+      break;
+    }
+    case 'escalate':{
+      requireThat(isDriver,'Driver access required.',403);
+      const thread=threadFor(state,job);
+      if(thread.status==='closed')thread.owner='';
+      thread.status=thread.owner?'claimed':'open';
+      writeMessage(state,thread,user.name,'driver','Office assistance requested.',now);
+      break;
+    }
+    case 'assist':
+      requireThat(isDriver,'Driver access required.',403);
+      writeMessage(state,threadFor(state,job),'Relay job help','assistant','Delivery to '+job.to+' by '+job.due+'. Check collection confirmation and take a photo before leaving. If you need a decision, ask the office.',now);
+      break;
+    default: requireThat(false,'Unknown action.',404);
+  }
+}
+function viewFor(state,user,presence,now=Date.now()){
+  const jobs=state.jobs.filter(job=>office(user)||job.driver===user.id);
+  const allowed=new Set(jobs.map(job=>job.id));
+  return {
+    user:{id:user.id,name:user.name,role:user.role,available:user.available===true},
+    demo:state.demo,
+    online:state.users.some(person=>person.active&&office(person)&&person.available===true&&presence[person.id]?.active),
+    jobs:jobs.map(job=>{
+      const driver=state.users.find(person=>person.id===job.driver);
+      return {...job,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
+        siteState:undefined,override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
+        outstanding:outstanding(job,driver,now)};
+    }),
+    people:state.users.filter(person=>office(user)||person.id===user.id).map(person=>({
+      id:person.id,name:person.name,role:person.role,active:person.active,
+      ...(mayManage(user)?{login:person.login}:{}),activeNow:presence[person.id]?.active===true,
+      lastSeen:presence[person.id]?.last||null,...(user.role==='owner'?{override:person.override}:{})
+    })),
+    threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))),
+    read:state.read[user.id]||{},
+    audit:user.role==='owner'?state.audit.slice(0,100):[]
+  };
+}
+
+// This adapter is bundled only into the GitHub Pages walkthrough.
+{
+  const storage='relay-walkthrough-v4';
+  let actorId='';
+  function fixture(){
+    const users=[
+      {id:'owner',name:'Jordan Brooks',login:'owner',role:'owner',active:true,available:true},
+      {id:'office',name:'Morgan Ellis',login:'office',role:'admin',active:true,available:true},
+      {id:'jamie',name:'Jamie Cole',login:'driver',role:'driver',active:true},
+      {id:'taylor',name:'Taylor Reed',login:'taylor',role:'driver',active:true}
+    ];
+    const jobs=[
+      {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',driver:'jamie',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',step:3,location:'Pontefract',client:'Crownline Motor Group',clientContact:'Fleet desk'},
+      {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',issue:'Collection contact has asked for a callback.'},
+      {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager'},
+      {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
+    ].map(job=>({...job,photos:[],site:{lat:53.55,lon:-1.49,radius:150},collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
+    return {
+      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
+      read:{},audit:[],nextMessage:2,nextJob:1046,presence:{}
+    };
+  }
+  let inMemory=fixture();
+  function open(){
+    try{return JSON.parse(localStorage.getItem(storage))||structuredClone(inMemory)}catch{return structuredClone(inMemory)}
+  }
+  function persist(state){
+    inMemory=structuredClone(state);
+    try{localStorage.setItem(storage,JSON.stringify(state))}
+    catch(error){
+      if(error.name==='QuotaExceededError')throw new Error('Preview storage is full. Try a smaller sample photo.');
+    }
+  }
+  globalThis.relayPreview=async(path,input)=>{
+    const workspace=open(),current=workspace.users.find(people=>people.id===actorId&&people.active);
+    if(path==='/api/login'){
+      const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
+      requireThat(actor,'Choose one of the preview accounts.',401);
+      actorId=actor.id;logEvent(workspace,actor,'Signed in');persist(workspace);return {ok:true};
+    }
+    if(path==='/api/logout'){
+      if(current){logEvent(workspace,current,'Signed out');delete workspace.presence[current.id];persist(workspace)}
+      actorId='';return {ok:true};
+    }
+    requireThat(current,'Please sign in.',401);
+    if(path==='/api/state'){
+      const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
+      return {...viewFor(workspace,current,presence),previewOnly:true,pushKey:null};
+    }
+    requireThat(path==='/api/action','Unavailable in the preview.',404);
+    if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
+    else if(input.action==='photo'){
+      const job=allowedJob(workspace,current,input.id);
+      const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
+      requireThat(!office(current)&&format&&['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Use a JPEG, PNG or WebP handover photo.',400);
+      job.photos.push({id:crypto.randomUUID(),stage:input.stage,extension:format[1],data:input.data,at:Date.now()});
+      clearCompletedWarning(job,current,Date.now());
+      logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id);
+    }else if(input.action==='staff'){
+      const owner=current.role==='owner';
+      requireThat(mayManage(current),'Staff management access required.',403);
+      const target=workspace.users.find(person=>person.id===input.id);
+      requireThat(!input.id||target,'Staff account unavailable.',404);
+      requireThat(target?.role!=='owner'&&(owner||target?.role!=='admin'),'Owner access required.',403);
+      const name=text(input.name,100),login=text(input.login,60),password=text(input.password,200);
+      requireThat(name&&login&&['office','driver',...(owner?['admin']:[])].includes(input.role),'Enter a name, username and valid role.');
+      requireThat(!workspace.users.some(person=>person.id!==target?.id&&person.login===login),'This username is already used.',409);
+      requireThat(target&&!password||password.length>=12,'Use at least 12 characters for a preview password.');
+      requireThat(owner||!target||target.active===input.active,'Only the company owner can disable staff access.',403);
+      const fields={name,login,role:input.role,active:target?input.active:true,...(password?{previewPassword:password}:{})};
+      if(target)Object.assign(target,fields);
+      else workspace.users.push({id:crypto.randomUUID(),...fields});
+      logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name);
+    }else applyAction(workspace,current,input);
+    persist(workspace);return {ok:true};
+  };
+  window.addEventListener('pagehide',()=>{
+    const workspace=open();
+    if(workspace.presence[actorId]){
+      workspace.presence[actorId].active=false;
+      try{persist(workspace)}catch{}
+    }
+  });
+}
+
+}
+const root=document.querySelector('#root');
+const modal=document.querySelector('#modal');
+const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
+const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
+const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],device:['⚙','Device']};
+const inOffice=()=>data?.user.role!=='driver';
+const owner=()=>data?.user.role==='owner';
+const manage=()=>owner()||data?.user.role==='admin';
+const when=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
+const date=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/London'});
+const greeting=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/London'}).format();
+const tab=crypto.randomUUID();
+let data=null,page='overview',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
+let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
+const initialScreen=new URLSearchParams(location.search).get('screen');
+const seen=new Set();
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const name=id=>db.users.find(person=>person.id===id)?.name||'Unassigned';
-const initials=value=>value.split(' ').map(word=>word[0]).slice(0,2).join('');
+const person=id=>data.people.find(person=>person.id===id);
+const name=id=>person(id)?.name||'Unassigned';
+const jobById=id=>data?.jobs.find(job=>job.id===id);
 const brand='<div class="brand"><span class="mark" aria-hidden="true">R</span><span>Relay Dispatch</span></div>';
-const isOffice=()=>user&&user.role!=='driver';
-const jobs=()=>isOffice()?db.jobs:db.jobs.filter(job=>job.driver===user.id);
-const getJob=id=>jobs().find(job=>job.id===id);
 const pill=(text,tone='')=>'<span class="pill '+tone+'">'+esc(text)+'</span>';
-const status=job=>pill(labels[job.step],['','blue','blue','blue','green'][job.step]);
-const button=(text,action,id='',style='soft')=>'<button class="'+style+'" type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+text+'</button>';
-function notify(message){const box=document.querySelector('#toast');box.textContent=message;clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.textContent='',2500)}
-function save(){try{localStorage.setItem(key,JSON.stringify(db));return true}catch{notify('Browser storage is full. This change is available for this session.');return false}}
-function login(error=''){
-  root.innerHTML='<main class="login"><section class="hero">'+brand+'<div><div class="eyebrow">Vehicle movements</div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><small style="color:#afc4e4">Dispatch workspace · demonstration</small></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">Open the office dashboard or your driver workspace.</p><form class="form" id="login"><label>Demo username<input name="login" required autocomplete="off"></label><label>Demo password<input name="password" type="password" required autocomplete="off"></label><p role="alert" class="error">'+esc(error)+'</p><button class="primary">Sign in</button></form><div class="demo"><strong>Browser demo</strong><p>Try the office and driver views with fictional jobs. Changes stay in this browser.</p>'+button('Fill office login','fill','office','link')+' '+button('Fill driver login','fill','driver','link')+'</div></div></section></main>';
+const button=(label,action,id='',kind='soft')=>'<button type="button" class="'+kind+'" data-action="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
+const field=(label,name,value='',attr='required')=>'<label>'+esc(label)+'<input name="'+name+'" value="'+esc(value)+'" '+attr+'></label>';
+const area=(label,name,value='',max=500)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="2" maxlength="'+max+'">'+esc(value)+'</textarea></label>';
+const hide=(name,value)=>'<input type="hidden" name="'+name+'" value="'+esc(value)+'">';
+const check=(label,name,value)=>'<label class="choice"><input type="checkbox" name="'+name+'" '+(value?'checked':'')+'>'+esc(label)+'</label>';
+const form=(kind,body,submit)=>'<form class="form" data-form="'+kind+'"><p class="save-feedback" role="alert"></p>'+body+'<button class="primary" type="submit">'+esc(submit)+'</button></form>';
+const status=job=>pill(stages[job.step],['','blue','blue','blue','green'][job.step]);
+const panel=(title,action,body,classes='')=>'<section class="panel '+classes+'"><div class="panelhead"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+'</section>';
+const intro=(title,copy,action='')=>'<header class="intro"><div><div class="label">'+esc(greeting)+'</div><h1>'+esc(title)+'</h1><p class="muted">'+esc(copy)+'</p></div>'+action+'</header>';
+
+async function api(path,input){
+  if(typeof globalThis.relayPreview==='function')return globalThis.relayPreview(path,input);
+  const response=await fetch(path,input===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+  const result=await response.json();
+  if(!response.ok)throw Object.assign(new Error(result.error||'Relay could not connect.'),{status:response.status});
+  return result;
 }
-const navs={overview:['▦','Overview'],jobs:['▤','Jobs'],board:['▥','Driver board'],chat:['◉','Support'],team:['◎','Staff']};
+async function act(action,fields={}){
+  viewVersion++;
+  try{
+    await api('/api/action',{action,...fields});
+    viewVersion++;
+    await refresh(true);
+  }catch(error){
+    if(error.status===401)showLogin('Your session ended. Sign in again.');
+    throw error;
+  }
+}
+function notify(message){
+  document.querySelector('#toast').textContent=message;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>document.querySelector('#toast').textContent='',5000);
+}
+function incoming(job,snapshot=data){
+  const side=snapshot.user.role==='driver'?'office':'driver';
+  return (snapshot.threads[job.id]?.messages||[]).filter(message=>message.side===side&&message.id>(snapshot.read[job.id]||0));
+}
+const unread=()=>data.jobs.reduce((total,job)=>total+incoming(job).length,0);
+function announce(count){
+  const message=count+' new support '+(count===1?'message':'messages');
+  notify(message);
+  if(!pushActive&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
+    try{const alert=new Notification('Relay Dispatch',{body:message,tag:'relay-support'});alert.onclick=()=>{window.focus();setPage('support')}}catch{}
+  }
+}
+function showLogin(error=''){
+  data=null;firstSnapshot=true;seen.clear();conversation='';pushActive=false;signedInGeneration++;stopGPS();
+  if(modal.open)closeModal(false);
+  const preview=typeof globalThis.relayPreview==='function';
+  const examples=preview?'<div class="demo"><strong>Interactive preview</strong><p>Fictional jobs and sample accounts. Changes stay in this browser.</p><div class="actions">'+button('Office','preview-login','office','link')+button('Driver','preview-login','driver','link')+button('Owner','preview-login','owner','link')+'</div></div>':'';
+  root.innerHTML='<main id="main-content" class="login" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><div class="hero-route" aria-hidden="true"><span>Collection</span><i></i><span>Delivery</span></div></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">'+(preview?'Choose a preview account below.':'Use the account issued by your company.')+'</p>'+form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in')+'<p class="save-feedback" role="alert">'+esc(error)+'</p>'+examples+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
+}
 function render(){
-  if(!user){login();return}
-  const available=isOffice()?['overview','jobs','board','chat',...(user.role==='admin'?['team']:[])]:['jobs','chat'];
-  if(!available.includes(page))page=available[0];
-  const nav=available.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(page===id?'aria-current="page"':'')+'><span aria-hidden="true">'+navs[id][0]+'</span>'+navs[id][1]+'</button>').join('');
-  root.innerHTML='<div class="app"><aside class="side">'+brand+'<div class="eyebrow">Workspace</div>'+nav+'<div class="end eyebrow">Test workspace</div></aside><main class="main"><header class="top"><strong>'+navs[page][1]+'</strong><div class="topright">'+pill(db.online?'Office available':'Office offline',db.online?'green':'')+'<span class="avatar">'+esc(initials(user.name))+'</span><span>'+esc(user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap">'+({overview,jobs:jobPage,board:boardPage,chat:chatPage,team:teamPage}[page])()+'</div></main></div>';
+  const allowed=inOffice()?['overview','jobs','vehicles','board','support','team','device']:['jobs','support','device'];
+  if(!allowed.includes(page))page=allowed[0];
+  const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':'')+'</button>').join('');
+  root.innerHTML='<div class="app '+(inOffice()?'office-app':'driver-app')+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+  updateCues();
 }
-function intro(title,detail,action=''){return '<div class="intro"><div><div class="label">'+esc(day)+'</div><h1>'+title+'</h1><p class="muted">'+detail+'</p></div>'+action+'</div>'}
-function panel(title,aside,body){return '<section class="panel"><div class="panelhead"><h2>'+title+'</h2>'+aside+'</div>'+body+'</section>'}
+function officeIndicator(){return pill(data.online?'Office available':'Office offline',data.online?'green':'')}
+function updateCues(){
+  const count=unread(),badge=root.querySelector('[data-unread]'),banner=root.querySelector('#message-banner');
+  if(!badge||!banner)return;
+  badge.hidden=!count;badge.textContent=count||'';
+  badge.setAttribute('aria-label',count+' unread support messages');
+  const next=count&&page!=='support'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
+  if(banner.innerHTML!==next)banner.innerHTML=next;
+  const officeStatus=root.querySelector('#office-indicator');
+  if(officeStatus&&officeStatus.innerHTML!==officeIndicator())officeStatus.innerHTML=officeIndicator();
+  const connection=root.querySelector('#connection-banner');
+  if(connection)connection.textContent=networkOnline?'':'Connection lost. Reconnect before sending messages or saving a job update.';
+}
+function pageContent(){return ({overview,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,support:supportPage,team:teamPage,device:devicePage}[page])()}
+function setPage(id){
+  page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
+  root.querySelector('h1')?.setAttribute('tabindex','-1');
+  root.querySelector('h1')?.focus();
+}
 function overview(){
-  const active=db.jobs.filter(job=>job.step<4), issues=active.filter(job=>job.issue);
-  const counts=[[active.length,'Open jobs','Assigned and underway'],[active.filter(job=>job.step===3).length,'In transit','Vehicles being delivered'],[issues.length,'Need attention','Open driver issues'],[db.jobs.length-active.length,'Delivered','Completed handovers']];
-  return intro('Dispatch overview','Today’s vehicle moves, driver updates and handovers.',button('+ New job','edit','','primary'))+
-    '<div class="stats">'+counts.map(([value,title,desc])=>'<div class="card"><div class="tile">'+title+'</div><div class="metric">'+value+'</div><small>'+desc+'</small></div>').join('')+'</div>'+
-    '<div class="split">'+driverBoard()+panel('Needs attention',pill(issues.length+' open','amber'),'<div class="panelbody">'+(issues.map(job=>'<div class="event"><span class="avatar">!</span><div><h3>'+esc(job.car)+'</h3><small>'+esc(job.issue)+'</small>'+button('Review '+esc(job.id),'detail',job.id,'link')+'</div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>')+'</div>'+
-    panel('Delivery schedule',button('View all jobs','page','jobs','link'),jobTable(db.jobs));
+  const active=data.jobs.filter(job=>job.step<4),issues=data.jobs.filter(job=>job.issue);
+  const counts=[[active.length,'Open jobs','Assigned and underway'],[active.filter(job=>job.step===3).length,'In transit','Vehicles being delivered'],[issues.length,'Need attention','Open driver issues'],[data.jobs.length-active.length,'Delivered','Completed handovers']];
+  return intro('Dispatch overview','Vehicle movements, driver updates and handovers.',button('+ New job','edit','','primary'))+
+    '<div class="stats">'+counts.map(([n,title,copy])=>'<div class="card"><div class="tile">'+title+'</div><div class="metric">'+n+'</div><small>'+copy+'</small></div>').join('')+'</div><div class="split">'+board(false)+panel('Needs attention',pill(issues.length+' open','amber'),'<div class="panelbody">'+(issues.map(job=>'<div class="event"><span class="avatar" aria-hidden="true">!</span><div><h3>'+esc(job.car)+'</h3><small>'+esc(job.issue)+'</small>'+button('Review '+job.id,'detail',job.id,'link')+'</div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>')+'</div>'+panel('Delivery schedule',button('View all jobs','page','jobs','link'),jobTable(data.jobs));
 }
 function jobTable(list){
-  return '<div class="tablewrap"><table><thead><tr><th>Vehicle</th><th>Route</th><th>Driver</th><th>Due</th><th>Status</th><th>Details</th></tr></thead><tbody>'+list.map(job=>'<tr><td><strong>'+esc(job.car)+'</strong><small>'+esc(job.plate)+' · '+esc(job.id)+'</small></td><td>'+esc(job.from)+' → '+esc(job.to)+'</td><td>'+esc(name(job.driver))+'</td><td><strong>'+esc(job.due)+'</strong></td><td>'+status(job)+'</td><td>'+button('Open','detail',job.id,'link')+'</td></tr>').join('')+'</tbody></table>'+(!list.length?'<p class="empty">No matching jobs.</p>':'')+'</div>';
+  return '<div class="tablewrap" tabindex="0" role="region" aria-label="Delivery schedule"><table><thead><tr>'+['Vehicle','Route','Driver','Due','Status','Details'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+[...list].sort((a,b)=>a.due.localeCompare(b.due)).map(job=>'<tr><td><strong>'+esc(job.car)+'</strong><small>'+esc(job.plate)+' · '+esc(job.id)+'</small></td><td>'+esc(job.from)+' → '+esc(job.to)+'</td><td>'+esc(name(job.driver))+'</td><td><strong>'+esc(job.due)+'</strong></td><td>'+status(job)+'</td><td>'+button('Open '+job.id,'detail',job.id,'link')+'</td></tr>').join('')+'</tbody></table>'+(!list.length?'<p class="empty">No matching jobs.</p>':'')+'</div>';
 }
-function visibleJobs(){return [...jobs()].sort((a,b)=>a.due.localeCompare(b.due)).filter(job=>(!filter||String(job.step)===filter)&&[job.id,job.car,job.plate,job.from,job.to,name(job.driver)].some(value=>value.toLowerCase().includes(query)))}
-function jobPage(){
-  if(!isOffice())return intro('My deliveries','Your assigned vehicles, in delivery deadline order.')+'<div class="callout">Park before using check-in, photos or chat.</div><div class="jobs">'+(visibleJobs().map(job=>'<article class="card jobcard">'+status(job)+'<h2>'+esc(job.car)+'</h2><p><strong>'+esc(job.plate)+'</strong> · '+esc(job.id)+'</p><p>'+esc(job.from)+' → '+esc(job.to)+'</p><p>Collect '+esc(job.pick)+' · <strong>Deliver by '+esc(job.due)+'</strong></p><div class="actions">'+button('Open job','detail',job.id,'primary')+button('Get help','thread',job.id)+'</div></article>').join('')||'<p class="empty">No assigned jobs.</p>')+'</div>';
-  const controls='<div class="toolbar"><input id="query" class="filter" aria-label="Search jobs" placeholder="Search jobs" value="'+esc(query)+'"><select id="filter" class="filter" aria-label="Filter by status"><option value="">All statuses</option>'+labels.map((label,i)=>'<option value="'+i+'" '+(filter===String(i)?'selected':'')+'>'+label+'</option>').join('')+'</select></div>';
-  return intro('Delivery jobs','Assign drivers, check deadlines and review handovers.',button('+ New job','edit','','primary'))+panel('All jobs',controls,'<div id="results">'+jobTable(visibleJobs())+'</div>');
+function matches(job){return [job.plate,job.car,job.id,job.client,job.from,job.to,name(job.driver)].some(value=>String(value||'').toLowerCase().includes(query.toLowerCase().trim()))}
+function jobsPage(){
+  if(!inOffice())return intro('My deliveries','Assigned vehicles in delivery deadline order.')+'<div class="callout">Use the app when parked.</div><div class="jobs">'+([...data.jobs].sort((a,b)=>a.due.localeCompare(b.due)).map(job=>'<article class="card jobcard">'+status(job)+(job.warning?' '+pill('Pickup needs attention','amber'):'')+'<h2>'+esc(job.car)+'</h2><p><strong>'+esc(job.plate)+'</strong> · '+esc(job.id)+'</p><p>'+esc(job.from)+' → '+esc(job.to)+'</p><p>Collect '+esc(job.pick)+' · <strong>Deliver by '+esc(job.due)+'</strong></p><div class="actions">'+button('Open job','detail',job.id,'primary')+button('Job support'+(incoming(job).length?' · '+incoming(job).length+' unread':''),'thread',job.id)+'</div></article>').join('')||'<p class="empty">No jobs assigned.</p>')+'</div>';
+  return intro('Delivery jobs','Assign drivers, check deadlines and review handovers.',button('+ New job','edit','','primary'))+panel('All jobs',search('Search jobs'),'<div id="search-results">'+jobTable(data.jobs.filter(matches))+'</div>');
 }
-const clockTime=value=>new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}).format(value);
-function recordLocation(job,place){job.location=place;job.locationAt=Date.now()}
-function driverBoard(full=false){
-  const active=db.jobs.filter(job=>job.step<4).sort((a,b)=>a.due.localeCompare(b.due));
-  const rows=(full?active:active.slice(0,4)).map(job=>{
-    const place=job.location||'Awaiting report';
-    const updated=job.locationAt?'Reported '+clockTime(job.locationAt):job.location?'Example report':'';
-    const state=job.check?pill(job.check.split(' · ')[0],job.issue?'amber':'blue'):status(job);
-    return '<div class="arrivalrow"><div><strong>'+esc(name(job.driver))+'</strong><small>'+esc(job.plate)+'</small></div><div><div class="location">'+esc(place)+'</div><small>'+esc(updated)+'</small></div><div>'+state+'</div><div class="full-only"><strong>'+esc(job.to)+'</strong></div><div><div class="due">'+esc(job.due)+'</div>'+button('Open','detail',job.id,'link')+'</div></div>';
-  }).join('');
-  return '<section class="panel arrival '+(full?'full':'')+'"><div class="panelhead"><h2>Driver board</h2>'+(full?pill(active.length+' open jobs','blue'):button('View board','page','board','link'))+'</div><div class="arrivals"><div class="arrivalhead"><span>Driver</span><span>Last location</span><span>Status</span><span class="full-only">Destination</span><span>Due</span></div>'+(rows||'<p class="empty">No open deliveries.</p>')+'</div></section>';
+function search(label){return '<div class="toolbar"><input class="filter" id="search" type="search" aria-label="'+label+'" placeholder="'+label+'" value="'+esc(query)+'"></div>'}
+function vehicleRows(){
+  const current=new Map();
+  for(const job of [...data.jobs].sort((a,b)=>(a.step===4)-(b.step===4)||Number(b.id.slice(3))-Number(a.id.slice(3)))){
+    const plate=job.plate.toUpperCase().replace(/\s/g,'');
+    if(!current.has(plate))current.set(plate,job);
+  }
+  return '<div class="tablewrap" tabindex="0" role="region" aria-label="Vehicle register"><table><thead><tr>'+['Vehicle','Assigned driver','Client','Route','Status','Record'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+[...current.values()].filter(matches).map(job=>'<tr><td><strong>'+esc(job.plate)+'</strong><small>'+esc(job.car)+'</small></td><td>'+esc(name(job.driver))+'</td><td><strong>'+esc(job.client)+'</strong><small>'+esc(job.clientContact)+'</small></td><td>'+esc(job.from)+' → '+esc(job.to)+'</td><td>'+status(job)+'</td><td>'+button('Vehicle details','vehicle',job.id,'link')+'</td></tr>').join('')+'</tbody></table>'+(![...current.values()].some(matches)?'<p class="empty">No matching vehicles.</p>':'')+'</div>';
 }
-function boardPage(){return intro('Driver board','Latest reported town, city or village, ordered by delivery deadline.')+driverBoard(true)}
-function chatPage(){
-  const list=jobs().filter(job=>db.threads[job.id]?.messages.length||db.threads[job.id]?.request);
-  const action=isOffice()?button(db.online?'Go offline':'Go available','presence','','primary'):'';
-  return intro(isOffice()?'Driver support':'Get help',isOffice()?'Pick up incoming driver conversations and follow up on open issues.':'Ask about a delivery or send a message to the office.',action)+panel('Conversations','', '<div class="panelbody">'+((isOffice()?list:jobs()).map(job=>{const t=db.threads[job.id];return '<div class="event"><span class="avatar">'+esc(initials(name(job.driver)))+'</span><div><h3>'+esc(job.car)+' · '+esc(job.id)+'</h3><small>'+esc(t?.owner?'Assigned to '+name(t.owner):t?.request?'Waiting for office':job.from+' → '+job.to)+'</small>'+button('Open conversation','thread',job.id,'link')+'</div></div>'}).join('')||'<p class="empty">No open conversations.</p>')+'</div>');
+function vehiclesPage(){return intro('Vehicle register','Find a vehicle by registration, client, driver or route.')+panel('All vehicles',search('Search vehicles'),'<div id="search-results">'+vehicleRows()+'</div>')}
+function board(full){
+  const moving=data.jobs.filter(job=>job.step<4).sort((a,b)=>a.due.localeCompare(b.due));
+  const rows=(full?moving:moving.slice(0,4)).map(job=>'<div class="arrivalrow"><div><strong>'+esc(name(job.driver))+'</strong><small>'+esc(job.plate)+'</small></div><div><div class="location">'+esc(job.location||'Awaiting report')+'</div><small>'+esc(job.locationAt?'Reported '+when.format(job.locationAt):job.location?'Example report':'')+'</small></div><div>'+(job.check?pill(job.check,job.issue?'amber':'blue'):status(job))+'</div><div class="full-only">'+esc(job.to)+'</div><div><div class="due">'+esc(job.due)+'</div>'+button('Open','detail',job.id,'link')+'</div></div>').join('');
+  return panel('Driver board',full?pill(moving.length+' open jobs','blue'):button('View board','page','board','link'),'<div class="arrivals"><div class="arrivalhead"><span>Driver</span><span>Last location</span><span>Status</span><span class="full-only">Destination</span><span>Due</span></div>'+(rows||'<p class="empty">No open deliveries.</p>')+'</div>','arrival '+(full?'full':''));
 }
-function teamPage(){return intro('Staff accounts','Manage demo accounts and driver access.',button('+ Add staff','staff','','primary'))+panel('Team directory','', '<div class="panelbody">'+db.users.map(person=>'<div class="event"><span class="avatar">'+esc(initials(person.name))+'</span><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+' · '+esc(person.login)+' · '+(person.active?'Enabled':'Disabled')+'</small>'+button('Edit account','staff',person.id,'link')+'</div></div>').join('')+'</div>')}
-function show(title,body){
-  modal.innerHTML='<div class="panelhead"><h2 id="modal-title">'+title+'</h2>'+button('Close','close','','link')+'</div><p class="save-feedback" role="alert"></p>'+body;
+function boardPage(){return intro('Driver board','Latest reported place, ordered by delivery deadline.')+board(true)}
+function supportPage(){
+  const list=[...data.jobs].filter(job=>{
+    const thread=data.threads[job.id];
+    if(!inOffice())return true;
+    return thread&&(inboxFilter==='closed'?thread.status==='closed':inboxFilter==='unread'?incoming(job).length:thread.status!=='closed');
+  }).sort((a,b)=>Number(Boolean(incoming(b).length))-Number(Boolean(incoming(a).length))||(data.threads[b.id]?.messages.at(-1)?.id||0)-(data.threads[a.id]?.messages.at(-1)?.id||0));
+  const item=job=>{
+    const thread=data.threads[job.id],count=incoming(job).length;
+    const ownerName=thread?.owner?name(thread.owner):'Unassigned';
+    return '<button type="button" class="inbox-item" data-action="thread" data-id="'+esc(job.id)+'" '+(job.id===conversation?'aria-current="true"':'')+'><strong>'+esc(inOffice()?name(job.driver):job.car)+'</strong><small>'+esc(job.plate)+' · '+esc(job.id)+'</small><small>'+esc(thread?.status==='closed'?'Closed':ownerName)+'</small>'+(count?pill(count+' unread','amber'):'')+'</button>';
+  };
+  const picked=jobById(conversation);
+  const filters=inOffice()?'<label>Show <select id="inbox-filter"><option value="">Open conversations</option><option value="unread" '+(inboxFilter==='unread'?'selected':'')+'>Unread</option><option value="closed" '+(inboxFilter==='closed'?'selected':'')+'>Closed</option></select></label>':'';
+  const thread=picked?threadView(picked):panel('Messages','','<p class="empty">Select a job conversation to see messages and reply.</p>');
+  return intro(inOffice()?'Support inbox':'Support','One conversation per job. Updates appear here for the driver and office.',inOffice()?button(data.user.available?'Go unavailable':'Go available','availability','','primary'):'')+
+    '<div class="inbox">'+panel('Conversations',filters,'<div class="inbox-list">'+(list.map(item).join('')||'<p class="empty">No conversations in this view.</p>')+'</div>')+thread+'</div>';
+}
+function threadView(job){
+  const thread=data.threads[job.id];
+  const messages=thread?.messages||[];
+  const controls=inOffice()?button('Pick up chat','claim',job.id)+button('Close conversation','close-chat',job.id):button('Ask the office','escalate',job.id)+button('Quick job help','assist',job.id);
+  return panel(job.id+' · '+job.car,button('Job details','detail',job.id,'link'),'<div class="panelbody"><p class="muted">'+esc(thread?.owner&&inOffice()?'Handled by '+name(thread.owner):thread?.status==='closed'?'Conversation closed':data.online?'Office available':'Office offline · leave a message')+'</p><div id="message-log" class="chat" aria-label="Messages" role="log">'+(messages.map(message=>'<div class="msg '+(message.side===(inOffice()?'office':'driver')?'mine':'')+'"><strong>'+esc(message.name)+'</strong> <small>'+esc(when.format(message.at))+'</small><p>'+esc(message.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+controls+'</div>'+form('send',hide('id',job.id)+area('Message','message','',1200),'Send message')+'</div>','inbox-thread');
+}
+function teamPage(){
+  const people=data.people.map(person=>'<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+(person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div><div class="actions">'+(manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'')+(owner()&&person.role==='driver'?button(person.override?.until>Date.now()?'Edit driver override':'Driver pickup override','override-driver',person.id,'link'):'')+'</div></div></div>').join('');
+  const activity=owner()?panel('Recent activity','','<div class="panelbody">'+(data.audit.map(item=>'<div class="event"><div><strong>'+esc(item.event)+'</strong><small>'+esc(item.user)+' · '+esc(date.format(item.at))+(item.subject?' · '+esc(item.subject):'')+'</small></div></div>').join('')||'<p class="empty">No recorded activity.</p>')+'</div>'):'';
+  return intro('Staff','Active means recent interaction in an open app tab. Inactive includes five minutes away or idle.',manage()?button('+ Add staff','staff','','primary'):'')+'<div class="split">'+panel('Team directory','','<div class="panelbody">'+people+'</div>')+activity+'</div>';
+}
+function devicePage(){
+  const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const canPush=data.pushKey&&'serviceWorker' in navigator&&'PushManager' in window;
+  return intro('Device settings','Set up Relay on this device.')+'<div class="split">'+
+    panel('Notifications',pill(pushActive?'Enabled':'In-app alerts on',pushActive?'green':''),'<div class="panelbody setting-copy"><p>Get a device alert for support replies and missed pickup steps. Message contents stay in Relay.</p>'+(canPush?button(pushActive?'Turn off device alerts':'Enable device alerts',pushActive?'disable-notifications':'notifications','','primary'):'<p class="muted">Device alerts require the hosted app and a browser with push support.</p>')+'</div>')+
+    panel('Install Relay',installed?pill('Installed','green'):'','<div class="panelbody setting-copy"><p>'+esc(installed?'Relay is already open as an installed app.':'On Android, open Relay in Chrome. Choose Install app or Add to Home screen from the browser menu.')+'</p>'+(!installed&&installEvent?button('Install Relay','install','','primary'):'')+'</div>')+
+    (!inOffice()?panel('Collection location',gpsJob?pill('Monitoring on','green'):pill('Off'),'<div class="panelbody setting-copy"><p>Start monitoring on the collection job while parked. Relay checks the site boundary while this screen can receive location updates.</p>'+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div>'):'')+'</div>';
+}
+let returnFocus=null;
+function show(kind,id,title,body){
+  modalKind=kind;modalId=id;
+  if(!modal.open)returnFocus=document.activeElement;
+  modal.innerHTML='<div class="panelhead"><h2 id="modal-title">'+esc(title)+'</h2>'+button('Close','close','','link')+'</div>'+body;
   if(!modal.open)modal.showModal();
 }
-function form(id,html,label){return '<form class="form" id="'+id+'">'+html+'<button class="primary">'+label+'</button></form>'}
-function field(label,name,value='',config='required'){return '<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" '+config+'></label>'}
-function detail(job){
-  const title=esc(job.car), stored=(job.photos||[]).filter(photo=>/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.url));
-  show(title,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p><div class="two"><div><small>Collection · '+esc(job.pick)+'</small>'+esc(job.from)+'</div><div><small>Delivery deadline · '+esc(job.due)+'</small>'+esc(job.to)+'</div></div>'+
-    (job.check?'<p><strong>Check-in</strong> · '+esc(job.check)+(job.checkNote?' · '+esc(job.checkNote):'')+'</p>':'')+(job.location?'<p><strong>Last reported location</strong> · '+esc(job.location)+(job.locationAt?' · '+clockTime(job.locationAt):' · Example report')+'</p>':'')+(job.issue?'<p class="error">'+esc(job.issue)+'</p>':'')+
-    '<div class="actions">'+(isOffice()?button('Edit assignment','edit',job.id,'primary')+(job.issue?button('Resolve issue','resolve',job.id):''):(job.step<4?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'next',job.id,'primary')+button('Parked check-in','check',job.id):''))+button('Job support','thread',job.id)+'</div><h3>Handover photos</h3>'+
-    (stored.length?'<div class="photos">'+stored.map(photo=>'<a href="'+photo.url+'" download="'+esc(photo.name)+'"><img src="'+photo.url+'" alt="'+esc(photo.stage)+' example photo">'+esc(photo.stage)+' · Download</a>').join('')+'</div>':'<small>No sample photos attached.</small>')+
-    (!isOffice()?'<form class="form" id="photo"><input type="hidden" name="id" value="'+esc(job.id)+'"><label>Photo stage<select name="stage"><option>Collection</option><option>Delivery</option></select></label><label>Sample photo (up to 1 MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp" capture="environment" required></label><button class="soft">Attach sample photo</button></form>':'')+'</div>');
+function closeModal(focus=true){
+  if(modal.open)modal.close();
+  modalKind='';modalId='';
+  if(focus&&returnFocus?.isConnected)returnFocus.focus();
+}
+function contactDetails(job){
+  const details=[['Client',job.client],['Client contact',job.clientContact],['Collection contact',job.collectionContact],['Delivery contact',job.deliveryContact]];
+  return '<div class="vehicle-info">'+details.filter(([,value])=>value).map(([label,value])=>'<div><small>'+label+'</small>'+esc(value)+'</div>').join('')+'</div>';
+}
+function jobDetail(job){
+  const missing=new Set(job.outstanding);
+  const activelyDriving=!inOffice()&&job.step<4;
+  const pickup=job.step<4?'<h3>Pickup checklist</h3><ul class="collection-list">'+[['collection confirmation','Confirm collection'],['collection photo','Attach a collection photo']].map(([item,label])=>'<li>'+pill(missing.has(item)?'Needed':'Complete or waived',missing.has(item)?'amber':'green')+'<span>'+label+'</span></li>').join('')+'</ul>':'';
+  const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
+  const gps=activelyDriving&&job.site&&job.step>0?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(!data.previewOnly?button(gpsJob===job.id?'Stop collection monitoring':'Start collection monitoring','gps',job.id):'')+(data.demo?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>'+(data.previewOnly?'Try an arrival and departure using sample locations.':'Keep Relay open during monitoring. Use the app when parked.')+'</small>':'';
+  const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
+  const actions=inOffice()?button('Edit job','edit',job.id,'primary')+(job.issue?button('Resolve issue','resolve',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
+  const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
+    const url=data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
+    return '<a href="'+esc(url)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(url)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
+  }).join('')+'</div>':'<small>No handover photos yet.</small>';
+  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p><div class="two"><div><small>Collection · '+esc(job.pick)+'</small>'+esc(job.from)+'</div><div><small>Delivery due · '+esc(job.due)+'</small>'+esc(job.to)+'</div></div>'+contactDetails(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo'):'')+'</div>');
+}
+function vehicle(job){
+  const history=data.jobs.filter(item=>item.plate.toUpperCase().replace(/\s/g,'')===job.plate.toUpperCase().replace(/\s/g,''));
+  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3>'+jobTable(history)+'</div>');
 }
 function edit(job){
-  const drivers=db.users.filter(person=>person.role==='driver'&&(person.active||person.id===job?.driver));
-  show(job?'Edit job':'New job',form('edit','<input type="hidden" name="id" value="'+esc(job?.id)+'">'+field('Vehicle','car',job?.car)+field('Registration','plate',job?.plate)+'<div class="two">'+field('Collection location','from',job?.from)+field('Delivery location','to',job?.to)+'</div><div class="two">'+field('Collection time','pick',job?.pick??'09:00','type="time" required')+field('Delivery deadline','due',job?.due??'12:00','type="time" required')+'</div><label>Assigned driver<select name="driver" required>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===job?.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>','Save job'));
+  if(!inOffice())return;
+  const drivers=data.people.filter(person=>person.role==='driver'&&(person.active||person.id===job?.driver));
+  show('edit',job?.id,job?'Edit job':'New job',form('job',hide('id',job?.id)+
+    '<div class="two">'+field('Vehicle','car',job?.car)+field('Registration','plate',job?.plate)+field('Client','client',job?.client)+field('Client contact','clientContact',job?.clientContact,'maxlength="160"')+field('Collection location','from',job?.from)+field('Delivery location','to',job?.to)+field('Collection contact','collectionContact',job?.collectionContact,'maxlength="160"')+field('Delivery contact','deliveryContact',job?.deliveryContact,'maxlength="160"')+field('Collection time','pick',job?.pick??'09:00','type="time" required')+field('Delivery deadline','due',job?.due??'12:00','type="time" required')+'</div>'+
+    '<label>Assigned driver<select name="driver" required><option value="">Select a driver</option>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===job?.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>'+area('Job instructions','notes',job?.notes)+
+    '<details '+(job?.site?'open':'')+'><summary>Collection site monitoring</summary><div class="form"><small>Enter collection coordinates to enable departure checks at this job.</small><div class="two">'+field('Latitude','latitude',job?.site?.lat,'inputmode="decimal"')+field('Longitude','longitude',job?.site?.lon,'inputmode="decimal"')+'</div>'+field('Site radius in metres','radius',job?.site?.radius??150,'type="number" min="75" max="500"')+'</div></details>','Save job'));
 }
 function staff(person){
-  show(person?'Edit staff account':'Add staff account',form('staff','<input type="hidden" name="id" value="'+esc(person?.id)+'">'+field('Full name','name',person?.name)+field('Demo username','login',person?.login)+field('Demo password','password','','autocomplete="off" '+(person?'':'required'))+'<label>Role<select name="role">'+Object.entries(roles).map(([id,label])=>'<option value="'+id+'" '+((person?.role??'driver')===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label>Account status<select name="active"><option value="yes">Enabled</option><option value="no" '+(person?.active===false?'selected':'')+'>Disabled</option></select></label>','Save account'));
+  if(!manage())return;
+  const roleOptions=owner()?['driver','office','admin']:['driver','office'];
+  show('staff',person?.id,person?'Edit staff account':'New staff account',form('staff',hide('id',person?.id)+field('Name','name',person?.name)+field('Username','login',person?.login)+field(person?'New password (optional)':'Temporary password','password','','type="password" minlength="12" autocomplete="new-password" '+(person?'':'required'))+
+    '<label>Role<select name="role">'+roleOptions.map(role=>'<option value="'+role+'" '+(person?.role===role?'selected':'')+'>'+roles[role]+'</option>').join('')+'</select></label>'+
+    (owner()&&person?'<label>Account access<select name="active"><option value="yes">Enabled</option><option value="no" '+(!person.active?'selected':'')+'>Disabled</option></select></label>':hide('active',person?.active===false?'no':'yes')),'Save account'));
 }
-function thread(job){
-  const t=db.threads[job.id]||{messages:[],request:false,owner:''};
-  show('Job support · '+esc(job.id),'<p><strong>'+esc(job.car)+'</strong> · due '+esc(job.due)+'</p><p class="muted">'+(t.owner?'Handled by '+esc(name(t.owner)):t.request?'Waiting for the office':db.online?'Office available':'Office offline · leave a message')+'</p><div class="chat">'+(t.messages.map(msg=>'<div class="msg '+(msg.by===user.name?'mine':'')+'"><strong>'+esc(msg.by)+'</strong><p>'+esc(msg.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+(isOffice()?button('Pick up chat','claim',job.id):button('Talk to the office','escalate',job.id)+button('Ask demo assistant','assist',job.id))+'</div>'+
-    form('chat','<input type="hidden" name="id" value="'+esc(job.id)+'"><label>Message<textarea name="text" rows="2" maxlength="600" required></textarea></label>','Send message'));
-  const log=modal.querySelector('.chat');log.scrollTop=log.scrollHeight;
+function override(scope,id){
+  if(!owner())return;
+  const target=scope==='driver'?person(id):jobById(id);
+  if(!target)return;
+  const rule=target.override;
+  const active=rule?.until>Date.now();
+  show('override',id,scope==='driver'?'Driver pickup override':'Job pickup override',
+    (active?'<p class="collection-alert">Active until '+esc(date.format(rule.until))+' · '+esc(rule.reason)+'</p>':'')+
+    form('override',hide('scope',scope)+hide('id',id)+check('Mute departure warning','mute',active&&rule.mute)+check('Waive collection confirmation task','confirmation',active&&rule.confirmation)+check('Waive collection photo task','photo',active&&rule.photo)+field('Duration in hours','hours',8,'required type="number" min="1" max="168"')+field('Reason','reason',active?rule.reason:'','required maxlength="240"'),'Save override')+
+    (active?button('Remove override','clear-override',scope+':'+id,'link'):''));
 }
-function ensureThread(job){return db.threads[job.id]??= {messages:[],request:false,owner:''}}
-function commit(message){if(save())notify(message);render()}
-function formError(message){
-  const feedback=modal.querySelector('.save-feedback');
-  if(feedback)feedback.textContent=message;
+function step(job){
+  const missing=job.step===2&&job.outstanding.length&&!job.pickupMuted;
+  show('step',job.id,stages[job.step+1],form('step',hide('id',job.id)+hide('from',job.step)+
+    (missing?'<div class="collection-alert"><strong>Check before leaving</strong><p>Still needed: '+esc(job.outstanding.join(' and '))+'.</p>'+check('Continue with an incomplete checklist','acknowledged',false)+'</div>':'')+
+    field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'required maxlength="100"'),'Save status'));
 }
-window.addEventListener('storage',event=>{
-  if(event.key!==key)return;
-  db=load();
-  if(user){
-    user=db.users.find(person=>person.id===user.id&&person.active)||null;
-    if(!user)modal.close();
+function checkIn(job){
+  const labels=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
+  show('check',job.id,'Parked check-in',form('check',hide('id',job.id)+field('Town, city or village','location',job.location,'required maxlength="100"')+'<label>Status<select name="status">'+labels.map(label=>'<option>'+label+'</option>').join('')+'</select></label>'+area('Note for the office','note','',240)+check('Flag this to the office','flag'),'Save check-in'));
+}
+async function serviceWorker(){
+  if(!('serviceWorker' in navigator)||!isSecureContext||location.protocol==='file:')return null;
+  return pushRegistration??=navigator.serviceWorker.register(globalThis.relayPreview?'preview-sw.js':'/sw.js');
+}
+function subscriptionKey(value){
+  const base=value.replace(/-/g,'+').replace(/_/g,'/');
+  return Uint8Array.from(atob(base.padEnd(Math.ceil(base.length/4)*4,'=')),character=>character.charCodeAt(0));
+}
+async function restoreNotifications(generation){
+  if(!data?.pushKey||typeof Notification==='undefined'||Notification.permission!=='granted')return;
+  try{
+    const registration=await serviceWorker(),existing=await registration?.pushManager.getSubscription();
+    if(!existing||generation!==signedInGeneration||!data)return;
+    await api('/api/action',{action:'push-subscribe',subscription:existing.toJSON()});
+    if(generation!==signedInGeneration||!data)return;
+    pushActive=true;
+    if(page==='device')render();
+  }catch{}
+}
+async function enableNotifications(){
+  try{
+    if(!data?.pushKey||typeof Notification==='undefined'||!isSecureContext||!('PushManager' in window))throw new Error('Device notifications are unavailable in this browser.');
+    const permission=await Notification.requestPermission();
+    if(permission!=='granted')throw new Error('Allow notifications in your browser settings to receive device alerts.');
+    await serviceWorker();
+    const registration=await navigator.serviceWorker.ready;
+    let subscription=await registration.pushManager.getSubscription();
+    if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:subscriptionKey(data.pushKey)});
+    await api('/api/action',{action:'push-subscribe',subscription:subscription.toJSON()});
+    pushActive=true;render();notify('Device notifications enabled.');
+  }catch(error){notify(error.message+' In-app alerts remain on.')}
+}
+async function disableNotifications(){
+  const registration=await serviceWorker(),subscription=await registration?.pushManager.getSubscription();
+  if(subscription){
+    await api('/api/action',{action:'push-unsubscribe',endpoint:subscription.endpoint});
+    await subscription.unsubscribe();
   }
-  render();
-});
-root.addEventListener('input',event=>{if(event.target.id==='query'){query=event.target.value.toLowerCase();document.querySelector('#results').innerHTML=jobTable(visibleJobs())}});
-root.addEventListener('change',event=>{if(event.target.id==='filter'){filter=event.target.value;document.querySelector('#results').innerHTML=jobTable(visibleJobs())}});
-document.addEventListener('click',event=>{
-  const control=event.target.closest('[data-action]');if(!control)return;
-  const {action,id}=control.dataset;
-  if(action==='fill'&&!user){const loginForm=document.querySelector('#login');loginForm.elements.login.value=id;loginForm.elements.password.value='relay-demo';loginForm.querySelector('button').focus();return}
-  if(!user)return;
-  const job=getJob(id);
-  switch(action){
-    case 'logout':user=null;modal.close();render();break;
-    case 'page':page=id;filter='';query='';render();break;
-    case 'close':modal.close();break;
-    case 'detail':if(job)detail(job);break;
-    case 'edit':if(isOffice()&&(!id||job))edit(job);break;
-    case 'staff':if(user.role==='admin')staff(db.users.find(person=>person.id===id));break;
-    case 'resolve':if(isOffice()&&job){job.issue='';commit('Issue resolved');detail(job)}break;
-    case 'presence':if(isOffice()){db.online=!db.online;commit(db.online?'Office available':'Office offline')}break;
-    case 'next':if(!isOffice()&&job&&job.step<4)show(labels[job.step+1],form('next','<input type="hidden" name="id" value="'+esc(job.id)+'"><input type="hidden" name="step" value="'+job.step+'">'+field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'maxlength="100" required'),'Save status'));break;
-    case 'check':if(!isOffice()&&job)show('Parked check-in',form('check','<input type="hidden" name="id" value="'+esc(job.id)+'">'+field('Town, city or village','location',job.location,'maxlength="100" required')+'<label>Status<select name="status"><option>Waiting at collection</option><option>Waiting at delivery</option><option>On break</option><option>Available</option><option>Delayed</option></select></label>'+field('Note for the office','note','','maxlength="200"')+'<label>Flag to the office<select name="flag"><option value="no">No</option><option value="yes">Yes</option></select></label>','Save check-in'));break;
-    case 'thread':if(job)thread(job);break;
-    case 'claim':if(isOffice()&&job){const t=ensureThread(job);if(!t.owner||t.owner===user.id){t.owner=user.id;t.request=false;commit('Chat assigned to you')}else notify('This chat already has an owner');thread(job)}break;
-    case 'escalate':if(!isOffice()&&job){ensureThread(job).request=true;commit(db.online?'Office assistance requested':'Request saved for the office');thread(job)}break;
-    case 'assist':if(!isOffice()&&job){ensureThread(job).messages.push({by:'Demo assistant',text:'Deliver '+job.car+' to '+job.to+' by '+job.due+'. Take overview and condition photos at collection and delivery. Use Talk to the office for an exception.'});commit('Demo reply added');thread(job)}break;
-  }
-});
-document.addEventListener('submit',async event=>{
-  event.preventDefault();
-  // A named form control can shadow the form's id property.
-  const formId=event.target.getAttribute('id');
-  const values=Object.fromEntries(new FormData(event.target));
-  const clean=value=>String(value??'').trim();
-  if(formId==='login'){
-    user=db.users.find(person=>person.active&&person.login===clean(values.login)&&person.password===values.password)||null;
-    if(!user){login('These demo sign-in details could not be verified.');return}
-    page=isOffice()?'overview':'jobs';query='';filter='';render();return;
-  }
-  if(!user)return;
-  const job=getJob(values.id);
-  switch(formId){
-    case 'edit':{
-      if(!isOffice()||(values.id&&!job))return;
-      const info=Object.fromEntries(['car','plate','from','to','pick','due','driver'].map(field=>[field,clean(values[field])]));
-      if(Object.values(info).some(value=>!value)||info.due<info.pick){formError('Enter all job details and a delivery time at or after collection.');return}
-      if(!db.users.some(person=>person.id===info.driver&&person.role==='driver'&&(person.active||person.id===job?.driver))){formError('Choose an available driver.');return}
-      if(job){if(job.driver!==info.driver){delete job.location;delete job.locationAt;job.check=''}Object.assign(job,info)}else{
-        const id='RL-'+(Math.max(1045,...db.jobs.map(item=>Number(item.id.slice(3))))+1);
-        db.jobs.push({id,...info,step:0,check:'',issue:''});
+  pushActive=false;render();notify('Device notifications off.');
+}
+async function installRelay(){
+  if(!installEvent){notify('In Chrome on Android, open the menu and choose Install app or Add to Home screen.');return}
+  const prompt=installEvent;installEvent=null;
+  await prompt.prompt();await prompt.userChoice;
+  if(data)render();
+}
+function stopGPS(){
+  if(gpsWatch!==null)navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch=null;gpsJob='';gpsLast=0;
+}
+function toggleGPS(job){
+  if(gpsJob===job.id){stopGPS();jobDetail(job);return}
+  if(!navigator.geolocation||!isSecureContext){notify('Collection monitoring requires a secure browser with location support.');return}
+  stopGPS();
+  gpsJob=job.id;
+  gpsWatch=navigator.geolocation.watchPosition(({coords})=>{
+    if(document.hidden||gpsJob!==job.id||Date.now()-gpsLast<4000)return;
+    gpsLast=Date.now();
+    act('site',{id:job.id,lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy}).catch(error=>notify(error.message));
+  },()=>{
+    stopGPS();notify('Collection monitoring could not read your location.');
+    if(modalKind==='detail'&&modalId===job.id)jobDetail(job);
+  },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  jobDetail(job);
+}
+async function touch(force=false){
+  if(!data||document.hidden||!force&&Date.now()-lastTouch<20000)return;
+  lastTouch=Date.now();
+  try{await api('/api/action',{action:'presence',tab})}catch{}
+}
+function readSelected(){
+  const job=jobById(conversation);
+  const messages=job?incoming(job):[];
+  if(!messages.length||page!=='support'||document.hidden||!document.hasFocus()||reading)return;
+  reading=true;
+  api('/api/action',{action:'read',id:job.id,through:messages.at(-1).id}).then(()=>refresh()).catch(()=>{}).finally(()=>reading=false);
+}
+function setThread(job){
+  if(page!=='support'){query='';inboxFilter='';page='support'}
+  conversation=job.id;closeModal(false);render();readSelected();
+  const log=root.querySelector('#message-log');
+  if(log)log.scrollTop=log.scrollHeight;
+  if(innerWidth<=750)root.querySelector('.inbox-thread')?.scrollIntoView({block:'start'});
+}
+function updateView(force){
+  const focused=document.activeElement;
+  if(force||!root.querySelector('#page-content')){render();return}
+  updateCues();
+  if(focused?.matches('input,select,textarea')&&root.contains(focused)){
+    if(page==='support'&&conversation){
+      const log=root.querySelector('#message-log'),job=jobById(conversation);
+      if(log&&job){
+        const fragment=document.createElement('template');
+        fragment.innerHTML=threadView(job);
+        const next=fragment.content.querySelector('#message-log').innerHTML;
+        if(log.innerHTML!==next){log.innerHTML=next;log.scrollTop=log.scrollHeight}
       }
-      modal.close();commit('Job saved');break;
     }
-    case 'staff':{
-      if(user.role!=='admin')return;
-      const person=db.users.find(item=>item.id===values.id),loginName=clean(values.login);
-      if(!clean(values.name)||!loginName||(!person&&!values.password)||!Object.hasOwn(roles,values.role)||db.users.some(item=>item.id!==person?.id&&item.login.toLowerCase()===loginName.toLowerCase())){formError('Enter a unique username and the required account details.');return}
-      if(person?.id===user.id&&(values.role!=='admin'||values.active!=='yes')){formError('Your signed-in administrator account must stay active.');return}
-      const info={name:clean(values.name),login:loginName,password:values.password||person?.password,role:values.role,active:values.active==='yes'};
-      if(person)Object.assign(person,info);else db.users.push({id:'staff-'+Date.now(),...info});
-      modal.close();commit('Account saved');break;
+    return;
+  }
+  if(focused?.matches('button,a')&&root.contains(focused))return;
+  const view=root.querySelector('#page-content'),html=pageContent();
+  if(view.innerHTML!==html)view.innerHTML=html;
+}
+async function refresh(force=false){
+  if(refreshing&&!force)return;
+  const version=viewVersion;
+  refreshing=true;
+  try{
+    const snapshot=await api('/api/state');
+    if(version!==viewVersion)return;
+    const initial=firstSnapshot;
+    const newMessages=snapshot.jobs.flatMap(job=>incoming(job,snapshot)).filter(message=>!seen.has(message.id));
+    const watchJob=gpsJob?snapshot.jobs.find(job=>job.id===gpsJob):null;
+    const warning=watchJob?.warning;
+    const newWarning=warning&&warning.at!==jobById(gpsJob)?.warning?.at;
+    const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
+    if(gpsJob&&!snapshot.jobs.some(job=>job.id===gpsJob&&job.step<4))stopGPS();
+    if(initial){page=['jobs','support'].includes(initialScreen)?initialScreen:snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
+    data=snapshot;
+    networkOnline=true;
+    newMessages.forEach(message=>seen.add(message.id));
+    if(!initial&&newMessages.length)announce(newMessages.length);
+    updateView(force||initial);
+    if(newWarning){
+      notify(warning.text+' Pull over safely before using Relay.');
     }
-    case 'next':
-      if(!isOffice()&&job&&job.step<4){
-        if(String(job.step)!==values.step){formError('This job has changed. Close this form and reopen the job.');return}
-        if(!clean(values.location)){formError('Enter a town, city or village.');return}
-        job.step++;job.check='';job.checkNote='';recordLocation(job,clean(values.location));
-        commit(labels[job.step]);detail(job);
-      }break;
-    case 'check':
-      if(!isOffice()&&job&&job.step<4){
-        if(!clean(values.location)){formError('Enter a town, city or village.');return}
-        recordLocation(job,clean(values.location));
-        job.check=values.status+' · '+clockTime(job.locationAt);
-        job.checkNote=clean(values.note);
-        if(values.flag==='yes')job.issue=job.checkNote||values.status;
-        commit('Parked check-in recorded');detail(job);
-      }break;
-    case 'chat':
-      if(job&&clean(values.text)){const t=ensureThread(job);t.messages.push({by:user.name,text:clean(values.text)});if(!isOffice()&&!t.owner)t.request=true;commit('Message saved in this browser');thread(job)}break;
-    case 'photo':{
-      if(isOffice()||!job)return;
+    if(siteChanged&&modalKind==='detail'&&modalId===gpsJob&&!document.activeElement?.matches('input,select,textarea'))jobDetail(jobById(gpsJob));
+    if(initial){
+      touch(true);
+      serviceWorker().catch(()=>{});
+      restoreNotifications(++signedInGeneration);
+    }
+    readSelected();
+  }catch(error){
+    if(error.status===401&&version===viewVersion){
+      if(data||!root.querySelector('[data-form="login"]'))showLogin(data?'Your session ended. Sign in again.':'');
+    }else if(version===viewVersion){
+      networkOnline=false;
+      if(data)updateCues();
+      if(force)notify('Relay could not connect. Please try again.');
+    }
+  }finally{refreshing=false}
+}
+document.addEventListener('click',async event=>{
+  const target=event.target.closest('[data-action]');
+  if(!target)return;
+  if(target.dataset.action==='install'){await installRelay();return}
+  if(target.dataset.action==='preview-login'&&typeof globalThis.relayPreview==='function'){
+    try{await api('/api/login',{login:target.dataset.id,password:'relay-preview'});viewVersion++;await refresh(true)}catch(error){notify(error.message)}
+    return;
+  }
+  if(!data)return;
+  const {action,id}=target.dataset,job=jobById(id);
+  try{
+    switch(action){
+      case 'page':setPage(id);break;
+      case 'close':closeModal();break;
+      case 'detail':if(job)jobDetail(job);break;
+      case 'vehicle':if(job)vehicle(job);break;
+      case 'edit':edit(job);break;
+      case 'thread':if(job)setThread(job);break;
+      case 'staff':staff(person(id));break;
+      case 'step':if(job&&job.step<4)step(job);break;
+      case 'check':if(job)checkIn(job);break;
+      case 'notifications':await enableNotifications();break;
+      case 'disable-notifications':await disableNotifications();break;
+      case 'gps':if(id==='stop'){stopGPS();render()}else if(job)toggleGPS(job);break;
+      case 'arrive':
+      case 'leave':if(job){await act('site',{id,mode:action});const updated=jobById(id);jobDetail(updated);notify(updated.warning?.text||(action==='arrive'?'Demo arrival recorded.':'Demo departure recorded.'));}break;
+      case 'override-job':override('job',id);break;
+      case 'override-driver':override('driver',id);break;
+      case 'clear-override':{
+        const [scope,targetId]=id.split(':');
+        await act('override',{scope,id:targetId,clear:true});closeModal();notify('Override removed.');break;
+      }
+      case 'availability':await touch(true);await act('availability',{available:!data.user.available});break;
+      case 'resolve':await act('resolve',{id});jobDetail(jobById(id));notify('Issue cleared.');break;
+      case 'claim':
+      case 'close-chat':
+      case 'escalate':
+      case 'assist':await act(action,{id});break;
+      case 'logout':
+        viewVersion++;await api('/api/logout',{});viewVersion++;showLogin();break;
+    }
+  }catch(error){notify(error.message)}
+});
+function fileURL(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('The photo could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+document.addEventListener('submit',async event=>{
+  const element=event.target;
+  const kind=element.dataset.form;
+  if(!kind)return;
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(element));
+  const submit=element.querySelector('[type="submit"]');
+  const feedback=element.querySelector('.save-feedback');
+  feedback.textContent='';submit.disabled=true;
+  try{
+    if(kind==='login'){
+      await api('/api/login',values);
+      viewVersion++;
+      await refresh(true);
+      return;
+    }
+    for(const key of ['flag','mute','confirmation','photo','acknowledged'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
+    if(kind==='staff')values.active=values.active==='yes';
+    if(kind==='photo'){
       const file=values.image;
-      if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>1024*1024){formError('Choose a JPEG, PNG or WebP sample up to 1 MB.');return}
-      const reader=new FileReader(), signedIn=user.id;
-      reader.onload=()=>{
-        if(user?.id!==signedIn)return;
-        const current=getJob(job.id);
-        if(!current)return;
-        (current.photos??=[]).push({name:file.name,stage:values.stage,url:reader.result});
-        commit('Sample photo attached');detail(current);
-      };
-      reader.onerror=()=>formError('The sample photo could not be read.');
-      reader.readAsDataURL(file);break;
+      if(!file?.size||file.size>3*1024*1024)throw new Error('Choose a photo up to 3 MB.');
+      values.data=await fileURL(file);delete values.image;
     }
+    await act(kind,values);
+    if(['photo','check','step'].includes(kind))jobDetail(jobById(values.id));
+    else if(kind==='send'){
+      const log=root.querySelector('#message-log');
+      if(log)log.scrollTop=log.scrollHeight;
+      root.querySelector('[name="message"]')?.focus();
+    }else closeModal();
+    notify(({job:'Job saved.',staff:'Account saved.',step:'Status saved.',check:'Check-in saved.',photo:'Photo uploaded.',send:'Message sent.',override:'Pickup override saved.'})[kind]);
+  }catch(error){feedback.textContent=error.message}
+  finally{submit.disabled=false}
+});
+root.addEventListener('input',event=>{
+  if(event.target.id!=='search')return;
+  query=event.target.value;
+  root.querySelector('#search-results').innerHTML=page==='vehicles'?vehicleRows():jobTable(data.jobs.filter(matches));
+});
+root.addEventListener('change',event=>{
+  if(event.target.id==='inbox-filter'){inboxFilter=event.target.value;render();root.querySelector('#inbox-filter')?.focus()}
+});
+for(const type of ['pointerdown','keydown','wheel'])document.addEventListener(type,()=>touch(),{passive:true});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&data){touch(true);refresh(true)}
+});
+window.addEventListener('focus',()=>{if(data){touch();refresh()}});
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();installEvent=event;
+  if(data&&page==='device')render();
+  else if(!data){
+    const panel=root.querySelector('.loginForm');
+    if(panel&&!panel.querySelector('[data-action="install"]'))panel.insertAdjacentHTML('beforeend',button('Install Relay','install','','link'));
   }
 });
-login();
+window.addEventListener('appinstalled',()=>{installEvent=null;if(data&&page==='device')render()});
+window.addEventListener('offline',()=>{networkOnline=false;if(data)updateCues()});
+window.addEventListener('online',()=>{if(data)refresh()});
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
+  if(data&&event.data?.type==='relay-navigate'&&['jobs','support'].includes(event.data.screen))setPage(event.data.screen);
+});
+window.addEventListener('pagehide',()=>{
+  if(data&&!globalThis.relayPreview)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'presence',tab,closed:true})}).catch(()=>{});
+  stopGPS();
+});
+setInterval(()=>{if(data)refresh()},3500);
+serviceWorker().catch(()=>{});
+refresh(true);
+
 </script>
+</head>
+<body>
+  <a class="skip" href="#main-content">Skip to content</a>
+  <div id="root"><main id="main-content" class="wrap"><p role="status">Loading Relay Dispatch…</p></main></div>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <noscript>JavaScript is required to sign in and use Relay Dispatch.</noscript>
 </body>
 </html>
-

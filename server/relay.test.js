@@ -7,7 +7,9 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   const origin='https://relay.test';
   const demoPassword='example-demo-password';
   const ownerPassword='separate-owner-password';
-  const {server,close}=makeRelay({dbPath:':memory:',origin,secure:true,ownerLogin:'owner',ownerPassword,demo:true,demoPassword});
+  const delivered=[];
+  const pushSend=async(subscription,payload,vapid)=>delivered.push({subscription,payload,vapid});
+  const {server,close}=makeRelay({dbPath:':memory:',origin,secure:true,ownerLogin:'owner',ownerPassword,demo:true,demoPassword,pushSend});
   t.after(close);
   const handler=server.listeners('request')[0];
   async function request(path,body,cookie='',overrideOrigin=origin){
@@ -35,11 +37,21 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
 
   assert.equal((await request('/')).status,200);
   assert.equal((await request('/app.js')).status,200);
+  assert.match((await request('/manifest.webmanifest')).headers['content-type'],/application\/manifest/);
+  assert.equal((await request('/relay-192.png')).status,200);
+  assert.equal((await request('/sw.js')).status,200);
   assert.equal((await state('')).status,401);
   assert.equal((await request('/api/login',{login:'owner',password:ownerPassword},'','https://unrelated.test')).status,403);
   assert.equal((await request('/api/login',{login:'owner',password:demoPassword})).status,401);
   const owner=await login('owner',ownerPassword),office=await login('office',demoPassword);
   const driver=await login('driver',demoPassword),otherDriver=await login('taylor',demoPassword);
+  assert.match((await state(driver)).body.pushKey,/^B[A-Za-z0-9_-]{86}$/);
+  const provider=(url)=>({endpoint:url,keys:{p256dh:'B'+'a'.repeat(86),auth:'a'.repeat(22)}});
+  const officeDevice='https://fcm.googleapis.com/fcm/send/office-test';
+  const driverDevice='https://fcm.googleapis.com/fcm/send/driver-test';
+  assert.equal((await action(office,'push-subscribe',{subscription:provider('https://localhost/private')})).status,400);
+  assert.equal((await action(office,'push-subscribe',{subscription:provider(officeDevice)})).status,200);
+  assert.equal((await action(driver,'push-subscribe',{subscription:provider(driverDevice)})).status,200);
 
   await action(office,'presence',{tab:'office-tab-123'});
   await action(office,'availability',{available:true});
@@ -58,18 +70,28 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await action(driver,'step',{id,from:0,location:'Barnsley'})).status,200);
   assert.equal((await action(driver,'step',{id,from:0,location:'Barnsley'})).status,409);
   assert.equal((await action(driver,'send',{id,message:'Can you check the collection details?'})).status,200);
+  assert.equal(delivered.at(-1).subscription.endpoint,officeDevice);
+  assert.deepEqual(delivered.at(-1).payload,{kind:'support'});
   const queued=(await state(office)).body.threads[id];
   assert.equal(queued.status,'open');
   assert.equal(queued.messages[0].side,'driver');
   assert.equal((await action(office,'claim',{id})).status,200);
   assert.equal((await action(office,'send',{id,message:'Please use the side entrance.'})).status,200);
+  assert.equal(delivered.at(-1).subscription.endpoint,driverDevice);
   const reply=(await state(driver)).body.threads[id].messages.at(-1);
   assert.equal(reply.side,'office');
   assert.equal((await action(driver,'read',{id,through:reply.id})).status,200);
   assert.equal((await state(driver)).body.read[id],reply.id);
 
-  for(const mode of ['arrive','leave'])assert.equal((await action(driver,'site',{id,mode})).status,200);
+  await action(driver,'site',{id,lat:53.552,lon:-1.48,accuracy:8});
+  assert.equal((await state(driver)).body.jobs.find(job=>job.id===id).siteStatus,'Inside collection site');
+  await action(driver,'site',{id,lat:53.563,lon:-1.48,accuracy:210});
+  assert.equal((await state(driver)).body.jobs.find(job=>job.id===id).warning,undefined);
+  await action(driver,'site',{id,lat:53.563,lon:-1.48,accuracy:8});
+  assert.equal((await state(driver)).body.jobs.find(job=>job.id===id).warning,undefined);
+  await action(driver,'site',{id,lat:53.563,lon:-1.48,accuracy:8});
   assert.match((await state(office)).body.jobs.find(job=>job.id===id).warning.text,/confirmation and collection photo/);
+  assert.deepEqual(delivered.slice(-2).map(event=>event.payload.kind),['pickup','pickup']);
   assert.equal((await action(office,'override',{id,scope:'job',mute:true,reason:'Test',hours:1})).status,403);
   assert.equal((await action(owner,'override',{id,scope:'job',confirmation:true,photo:true,reason:'Client exception',hours:2})).status,200);
   assert.deepEqual((await state(driver)).body.jobs.find(job=>job.id===id).outstanding,[]);
@@ -90,5 +112,8 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await action(office,'staff',staff)).status,403);
   assert.equal((await action(owner,'staff',staff)).status,200);
   assert.equal((await state(driver)).status,401);
+  const sent=delivered.length;
+  assert.equal((await action(office,'send',{id,message:'This cannot reach the disabled account.'})).status,200);
+  assert.equal(delivered.length,sent);
   assert.ok((await state(owner)).body.audit.some(item=>item.event==='Disabled staff access'));
 });

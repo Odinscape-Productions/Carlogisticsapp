@@ -1,8 +1,9 @@
 {
   "name": "relay-dispatch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {"node": ">=24"},
-  "scripts": {"start":"node server/index.js","test":"node --test"}
+  "scripts": {"start":"node server/index.js","test":"node --test","build:preview":"node preview/build.mjs"},
+  "dependencies": {"web-push":"3.6.7"}
 }
