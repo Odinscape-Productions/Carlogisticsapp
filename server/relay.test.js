@@ -63,7 +63,24 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.doesNotMatch(JSON.stringify((await state(owner)).body),/passwordHash|example-demo-password|separate-owner-password/);
 
   const id='RL-1045';
-  assert.equal((await action(office,'job',{car:'Test car',plate:'DEMO 050',from:'York',to:'Leeds',client:'Example dealer',pick:'10:00',due:'12:00',driver:'jamie'})).status,200);
+  const draft={car:'Test car',plate:'DEMO 050',from:'York',to:'Leeds',client:'Example dealer',pick:'10:00',due:'12:00',driver:'jamie',
+    collectionAddress:'Unit 1, Sample Lane\nYork\nYO26 4AA',deliveryAddress:'Unit 2, Example Road\nLeeds\nLS9 0AA'};
+  assert.equal((await action(office,'job',{...draft,deliveryAddress:''})).status,400);
+  assert.equal((await action(office,'job',draft)).status,200);
+  assert.deepEqual(delivered.at(-1).payload,{kind:'delivery'});
+  assert.equal(delivered.at(-1).subscription.endpoint,driverDevice);
+  const changed={...draft,id:'RL-1046',revision:1,due:'13:30',deliveryAddress:'Unit 3, Example Road\nLeeds\nLS9 0AA'};
+  assert.equal((await action(office,'job',changed)).status,200);
+  const updated=(await state(driver)).body.jobUpdates[0];
+  assert.deepEqual(updated.changes.map(change=>change.label),['Delivery address','Delivery deadline']);
+  assert.equal(updated.changes[0].after,changed.deliveryAddress);
+  assert.equal(updated.read,false);
+  assert.equal((await action(otherDriver,'read-job-update',{updateId:updated.id})).status,404);
+  assert.equal((await action(driver,'read-job-update',{updateId:updated.id})).status,200);
+  assert.equal((await state(driver)).body.jobUpdates[0].read,true);
+  const afterEdit=delivered.length;
+  assert.equal((await action(office,'job',{...changed,revision:2})).status,200);
+  assert.equal(delivered.length,afterEdit);
   assert.match(JSON.stringify((await state(driver)).body.jobs),/DEMO 050/);
   assert.equal((await action(driver,'job',{car:'Unauthorised'})).status,403);
   assert.equal((await action(otherDriver,'step',{id,from:0,location:'Barnsley'})).status,404);
@@ -83,8 +100,13 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await action(driver,'read',{id,through:reply.id})).status,200);
   assert.equal((await state(driver)).body.read[id],reply.id);
 
-  await action(driver,'site',{id,lat:53.552,lon:-1.48,accuracy:8});
-  assert.equal((await state(driver)).body.jobs.find(job=>job.id===id).siteStatus,'Inside collection site');
+  const location={id,mode:'anchor',siteRevision:0,lat:53.552,lon:-1.48,accuracy:8};
+  assert.equal((await action(otherDriver,'site',location)).status,404);
+  assert.equal((await action(driver,'site',location)).status,200);
+  const monitored=(await state(driver)).body.jobs.find(job=>job.id===id);
+  assert.equal(monitored.siteStatus,'Inside collection site');
+  assert.equal(monitored.site,undefined);
+  assert.equal(monitored.siteConfigured,true);
   await action(driver,'site',{id,lat:53.563,lon:-1.48,accuracy:210});
   assert.equal((await state(driver)).body.jobs.find(job=>job.id===id).warning,undefined);
   await action(driver,'site',{id,lat:53.563,lon:-1.48,accuracy:8});

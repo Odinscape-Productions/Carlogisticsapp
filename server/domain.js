@@ -74,20 +74,33 @@ function distance(a,b){
 function positionEvent(state,job,user,input,now){
   const test=input.mode==='arrive'||input.mode==='leave';
   requireThat(!test||state.demo,'Demo controls are disabled.',403);
-  requireThat(job.site,'Set collection coordinates in the job before starting location checks.');
-  if(job.step===0||job.step>=4)return;
-  const lat=test?job.site.lat+(input.mode==='leave'?0.01:0):input.lat;
-  const lon=test?job.site.lon:input.lon;
+  if(job.step<1||job.step>=3)return;
+  requireThat(input.siteRevision===undefined||input.siteRevision===(job.collectionRevision||0),'Collection details changed. Reopen the job before monitoring.',409);
+  const site=test?(job.site||{lat:53.55,lon:-1.49,radius:150}):job.site;
+  const lat=test?site.lat+(input.mode==='leave'?0.01:0):input.lat;
+  const lon=test?site.lon:input.lon;
   const accuracy=test?5:input.accuracy;
   requireThat(Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lon)&&Math.abs(lon)<=180&&Number.isFinite(accuracy)&&accuracy>=0,'Invalid location reading.');
+  if(input.mode==='anchor'){
+    requireThat(input.siteRevision===(job.collectionRevision||0),'Collection details changed. Reopen the job before monitoring.',409);
+    requireThat(job.collectionAddress||job.from,'A collection address is needed.');
+    requireThat(accuracy<=75,'Location is too imprecise. Try again when your phone has a stronger GPS fix.');
+    if(!job.site){
+      job.site={lat,lon,radius:150};
+      job.siteState={inside:true,outside:0};
+      logEvent(state,user,'Marked collection site',job.id,now);
+    }
+    return;
+  }
+  requireThat(site,'Open the job and start collection monitoring at the collection address.');
   if(accuracy>100)return;
-  const metres=distance(job.site,{lat,lon});
-  job.siteState??={inside:false, outside:0};
-  if(metres+accuracy<=job.site.radius){
+  const metres=distance(site,{lat,lon});
+  job.siteState??={inside:false,outside:0};
+  if(metres+accuracy<=site.radius){
     job.siteState={inside:true,outside:0};
     return;
   }
-  if(!job.siteState.inside||metres-accuracy<=job.site.radius)return;
+  if(!job.siteState.inside||metres-accuracy<=site.radius)return;
   job.siteState.outside++;
   if(!test&&job.siteState.outside<2)return;
   job.siteState={inside:false,outside:0,departed:true};
@@ -100,31 +113,71 @@ function warnPickup(state,job,driver,now,test,prefix){
   changeAttention(state,job,driver,{issue:job.issue||warning.text,warning},test?'Simulated pickup warning':'Pickup warning raised',warning.text,now);
 }
 function newId(state){return 'RL-'+state.nextJob++}
+const jobFields={
+  car:'Vehicle',plate:'Registration',client:'Client',clientContact:'Client contact',
+  from:'Collection town',collectionAddress:'Collection address',collectionContact:'Collection contact',pick:'Collection time',
+  to:'Delivery town',deliveryAddress:'Delivery address',deliveryContact:'Delivery contact',due:'Delivery deadline',notes:'Job instructions'
+};
+function addJobUpdate(state,recipient,job,kind,actor,changes,now){
+  const updates=(state.jobUpdates??={})[recipient]??=[];
+  state.nextJobUpdate??=1;
+  updates.unshift({id:state.nextJobUpdate++,jobId:job.id,kind,by:actor.name,changes,at:now,read:false});
+  if(updates.length>100){
+    const oldRead=updates.findLastIndex(update=>update.read);
+    if(oldRead!==-1)updates.splice(oldRead,1);
+  }
+}
 export function editJob(state,user,input,now){
   requireThat(office(user),'Office access required.',403);
   const original=input.id?allowedJob(state,user,input.id):null;
-  const fields=Object.fromEntries(['car','plate','from','to','driver','client','clientContact','collectionContact','deliveryContact','notes'].map(key=>[key,text(input[key],key==='notes'?500:160)]));
-  const pick=text(input.pick,5),due=text(input.due,5);
+  if(original&&input.revision!==undefined)requireThat(input.revision===(original.detailsRevision||0),'Job details changed. Reopen the job and try again.',409);
+  const fields=Object.fromEntries(Object.keys(jobFields).map(key=>{
+    const address=key.endsWith('Address');
+    return [key,text(input[key]??(address?original?.[key]:undefined),address||key==='notes'?500:['pick','due'].includes(key)?5:160)];
+  }));
+  const driver=text(input.driver,160);
   const clock=/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
-  requireThat(fields.car&&fields.plate&&fields.from&&fields.to&&fields.client&&clock.test(pick)&&clock.test(due)&&due>=pick,'Enter vehicle, client and route details, with delivery due at or after collection.');
-  requireThat(state.users.some(person=>person.id===fields.driver&&person.role==='driver'&&(person.active||person.id===original?.driver)),'Choose an available driver.');
-  let site=null;
-  if(text(input.latitude,24)||text(input.longitude,24)){
-    const lat=Number(input.latitude),lon=Number(input.longitude),radius=Number(input.radius||150);
-    requireThat(text(input.latitude,24)&&text(input.longitude,24)&&Number.isFinite(lat)&&Math.abs(lat)<=90&&Number.isFinite(lon)&&Math.abs(lon)<=180&&Number.isFinite(radius)&&radius>=75&&radius<=500,'Enter valid collection coordinates and a radius between 75 and 500 metres.');
-    site={lat,lon,radius};
-  }
+  requireThat(fields.car&&fields.plate&&fields.from&&fields.to&&fields.client&&clock.test(fields.pick)&&clock.test(fields.due)&&fields.due>=fields.pick,'Enter vehicle, client and route details, with delivery due at or after collection.');
+  requireThat(((original&&!original.collectionAddress)||fields.collectionAddress)&&((original&&!original.deliveryAddress)||fields.deliveryAddress),'Enter the full collection and delivery addresses.');
+  requireThat(state.users.some(person=>person.id===driver&&person.role==='driver'&&(person.active||person.id===original?.driver)),'Choose an available driver.');
   const job=original||{id:newId(state),step:0,photos:[],location:'',check:'',issue:''};
-  if(job.driver!==fields.driver){job.location='';job.check='';job.checkNote='';job.locationAt=null;job.siteState=null}
-  if(JSON.stringify(job.site??null)!==JSON.stringify(site))job.siteState=null;
-  Object.assign(job,fields,{pick,due,site});
-  if(!original)state.jobs.push(job);
-  logEvent(state,user,original?'Edited job':'Created job',job.id,now);
+  if(original){
+    const changed=Object.entries(jobFields).filter(([key])=>(job[key]||'')!==fields[key]).map(([key,label])=>({label,before:job[key]||'',after:fields[key]}));
+    const reassigned=job.driver!==driver;
+    if(!changed.length&&!reassigned)return;
+    const formerDriver=job.driver;
+    const previousUpdates=state.jobUpdates?.[formerDriver];
+    if(reassigned&&previousUpdates)state.jobUpdates[formerDriver]=previousUpdates.filter(item=>item.jobId!==job.id);
+    if(reassigned){
+      addJobUpdate(state,formerDriver,job,'reassigned',user,[],now);
+      addJobUpdate(state,driver,job,'assigned',user,[],now);
+    }else addJobUpdate(state,driver,job,'changed',user,changed,now);
+    if(reassigned||fields.collectionAddress!==(job.collectionAddress||'')||fields.from!==job.from){
+      job.collectionRevision=(job.collectionRevision||0)+1;
+      job.site=null;job.siteState=null;
+    }
+    if(reassigned){job.location='';job.check='';job.checkNote='';job.locationAt=null}
+    Object.assign(job,fields,{driver,detailsRevision:(job.detailsRevision||0)+1});
+    logEvent(state,user,'Edited job',job.id,now);
+    return {kind:'delivery',recipients:reassigned?[formerDriver,driver]:[driver]};
+  }
+  Object.assign(job,fields,{driver,detailsRevision:1});
+  state.jobs.push(job);
+  addJobUpdate(state,driver,job,'assigned',user,[],now);
+  logEvent(state,user,'Created job',job.id,now);
+  return {kind:'delivery',recipients:[driver]};
 }
 export function applyAction(state,user,input,now=Date.now()){
   requireThat(input&&typeof input==='object','Invalid request.');
   const action=input.action;
-  if(action==='job'){editJob(state,user,input,now);return}
+  if(action==='job')return editJob(state,user,input,now);
+  if(action==='read-job-update'){
+    requireThat(!office(user),'Driver access required.',403);
+    const update=state.jobUpdates?.[user.id]?.find(item=>item.id===input.updateId);
+    requireThat(update,'Job update unavailable.',404);
+    update.read=true;
+    return;
+  }
   if(action==='availability'){
     requireThat(office(user),'Office access required.',403);
     user.available=input.available===true;
@@ -152,6 +205,7 @@ export function applyAction(state,user,input,now=Date.now()){
     case 'step':{
       requireThat(isDriver&&job.step<4,'Only the assigned driver can update this job.',403);
       requireThat(Number(input.from)===job.step,'The job status changed. Reopen the job and try again.',409);
+      if(input.revision!==undefined)requireThat(input.revision===(job.detailsRevision||0),'Job details changed. Check Updates before continuing.',409);
       const place=text(input.location,100);
       requireThat(place,'Enter a town, city or village.');
       if(job.step===2&&outstanding(job,driver,now).length&&!effectiveRules(job,driver,now).mute){
@@ -255,7 +309,7 @@ export function viewFor(state,user,presence,now=Date.now()){
     jobs:jobs.map(job=>{
       const driver=state.users.find(person=>person.id===job.driver);
       return {...job,attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
-        siteState:undefined,override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
+        site:undefined,siteState:undefined,siteConfigured:Boolean(job.site),override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
         outstanding:outstanding(job,driver,now)};
     }),
     people:state.users.filter(person=>office(user)||person.id===user.id).map(person=>({
@@ -265,6 +319,7 @@ export function viewFor(state,user,presence,now=Date.now()){
     })),
     threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))),
     read:state.read[user.id]||{},
+    jobUpdates:office(user)?[]:(state.jobUpdates?.[user.id]||[]).filter(update=>update.kind==='reassigned'||allowed.has(update.jobId)),
     audit:user.role==='owner'?state.audit.slice(0,100):[]
   };
 }

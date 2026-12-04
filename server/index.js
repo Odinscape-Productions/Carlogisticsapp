@@ -39,7 +39,7 @@ function initialData(options){
     {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',driver:'jamie',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',step:3,location:'Pontefract',client:'Crownline Motor Group',clientContact:'Fleet desk',site},
     {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',site:{lat:53.381,lon:-1.47,radius:150},issue:'Collection contact has asked for a callback.'},
     {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager',site:{lat:53.552,lon:-1.48,radius:150}}
-  ].map(job=>({photos:[],collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Ask for the keys and confirm the vehicle registration.',...job}));
+  ].map(job=>({photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Ask for the keys and confirm the vehicle registration.',...job}));
   state.threads['RL-1043']={owner:'',status:'open',messages:[{id:state.nextMessage++,name:'Taylor Reed',side:'driver',text:'I’m parked at collection. Could someone follow up with the contact?',at:Date.now()}]};
   return state;
 }
@@ -270,7 +270,8 @@ export function makeRelay(options){
           }
           const affected=workspace.jobs.find(job=>job.id===input.id);
           const previousWarning=affected?.warning;
-          applyAction(workspace,actor,input);
+          const jobUpdate=applyAction(workspace,actor,input);
+          if(jobUpdate)return jobUpdate;
           if(input.action==='send'||input.action==='escalate'){
             const recipients=office(actor)?[affected.driver]:workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id);
             return {kind:'support',recipients};

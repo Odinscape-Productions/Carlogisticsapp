@@ -1,11 +1,14 @@
 self.addEventListener('push',event=>{
   let message={};
   try{message=event.data?.json()||{}}catch{}
+  const notice={
+    pickup:{body:'A collection checklist needs attention. Open Relay when it is safe.',tag:'relay-collection',screen:'jobs'},
+    delivery:{body:'Your assigned jobs have changed. Check Relay when parked.',tag:'relay-job-details',screen:'updates'},
+    support:{body:'A new support message is ready to read.',tag:'relay-support',screen:'support'}
+  };
+  const {body,tag,screen}=Object.hasOwn(notice,message.kind)?notice[message.kind]:notice.support;
   event.waitUntil(self.registration.showNotification('Relay Dispatch',{
-    body:message.kind==='pickup'?'A collection checklist needs attention. Open Relay when it is safe.':'A new support message is ready to read.',
-    tag:message.kind==='pickup'?'relay-collection':'relay-support',
-    icon:'/relay-192.png',badge:'/relay-192.png',
-    data:{route:message.kind==='pickup'?'/?screen=jobs':'/?screen=support'}
+    body,tag,icon:'/relay-192.png',badge:'/relay-192.png',data:{route:'/?screen='+screen}
   }));
 });
 self.addEventListener('notificationclick',event=>{

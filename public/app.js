@@ -2,7 +2,7 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],device:['⚙','Device']};
+const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],device:['⚙','Device']};
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
 const manage=()=>owner()||data?.user.role==='admin';
@@ -14,7 +14,8 @@ let data=null,page='overview',conversation='',inboxFilter='',query='',modalKind=
 let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
 let attentionFilter='open';
 const initialScreen=new URLSearchParams(location.search).get('screen');
-const seen=new Set();
+const seen=new Set(),seenJobUpdates=new Set();
+let gpsRevision=0,gpsGeneration=0;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const person=id=>data.people.find(person=>person.id===id);
 const name=id=>person(id)?.name||'Unassigned';
@@ -23,7 +24,7 @@ const brand='<div class="brand"><span class="mark" aria-hidden="true">R</span><s
 const pill=(text,tone='')=>'<span class="pill '+tone+'">'+esc(text)+'</span>';
 const button=(label,action,id='',kind='soft')=>'<button type="button" class="'+kind+'" data-action="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
 const field=(label,name,value='',attr='required')=>'<label>'+esc(label)+'<input name="'+name+'" value="'+esc(value)+'" '+attr+'></label>';
-const area=(label,name,value='',max=500)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="2" maxlength="'+max+'">'+esc(value)+'</textarea></label>';
+const area=(label,name,value='',max=500,required=false)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="2" maxlength="'+max+'" '+(required?'required':'')+'>'+esc(value)+'</textarea></label>';
 const hide=(name,value)=>'<input type="hidden" name="'+name+'" value="'+esc(value)+'">';
 const check=(label,name,value)=>'<label class="choice"><input type="checkbox" name="'+name+'" '+(value?'checked':'')+'>'+esc(label)+'</label>';
 const form=(kind,body,submit)=>'<form class="form" data-form="'+kind+'"><p class="save-feedback" role="alert"></p>'+body+'<button class="primary" type="submit">'+esc(submit)+'</button></form>';
@@ -67,17 +68,17 @@ function announce(count){
   }
 }
 function showLogin(error=''){
-  data=null;firstSnapshot=true;seen.clear();conversation='';pushActive=false;signedInGeneration++;stopGPS();
+  data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();conversation='';pushActive=false;signedInGeneration++;stopGPS();
   if(modal.open)closeModal(false);
   const preview=typeof globalThis.relayPreview==='function';
   const examples=preview?'<div class="demo"><strong>Interactive preview</strong><p>Fictional jobs and sample accounts. Changes stay in this browser.</p><div class="actions">'+button('Office','preview-login','office','link')+button('Driver','preview-login','driver','link')+button('Owner','preview-login','owner','link')+'</div></div>':'';
   root.innerHTML='<main id="main-content" class="login" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><div class="hero-route" aria-hidden="true"><span>Collection</span><i></i><span>Delivery</span></div></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">'+(preview?'Choose a preview account below.':'Use the account issued by your company.')+'</p>'+form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in')+'<p class="save-feedback" role="alert">'+esc(error)+'</p>'+examples+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
 function render(){
-  const allowed=inOffice()?['overview','attention','jobs','vehicles','board','support','team','device']:['jobs','support','device'];
+  const allowed=inOffice()?['overview','attention','jobs','vehicles','board','support','team','device']:['jobs','updates','support','device'];
   if(!allowed.includes(page))page=allowed[0];
-  const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':'')+'</button>').join('');
-  root.innerHTML='<div class="app '+(inOffice()?'office-app':'driver-app')+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+  const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':id==='updates'?'<span class="nav-count" data-job-unread hidden></span>':'')+'</button>').join('');
+  root.innerHTML='<div class="app '+(inOffice()?'office-app':'driver-app')+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="job-update-banner" class="alert-banner" role="status"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   updateCues();
 }
 function officeIndicator(){return pill(data.online?'Office available':'Office offline',data.online?'green':'')}
@@ -88,12 +89,20 @@ function updateCues(){
   badge.setAttribute('aria-label',count+' unread support messages');
   const next=count&&page!=='support'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
   if(banner.innerHTML!==next)banner.innerHTML=next;
+  const updateCount=(data.jobUpdates||[]).filter(update=>!update.read).length;
+  const updateBadge=root.querySelector('[data-job-unread]'),updateBanner=root.querySelector('#job-update-banner');
+  if(updateBadge&&updateBanner){
+    updateBadge.hidden=!updateCount;updateBadge.textContent=updateCount||'';
+    updateBadge.setAttribute('aria-label',updateCount+' unread job updates');
+    const nextUpdate=updateCount&&page!=='updates'?'<strong>'+updateCount+' unread job '+(updateCount===1?'update':'updates')+'</strong>'+button('View updates','page','updates','link'):'';
+    if(updateBanner.innerHTML!==nextUpdate)updateBanner.innerHTML=nextUpdate;
+  }
   const officeStatus=root.querySelector('#office-indicator');
   if(officeStatus&&officeStatus.innerHTML!==officeIndicator())officeStatus.innerHTML=officeIndicator();
   const connection=root.querySelector('#connection-banner');
   if(connection)connection.textContent=networkOnline?'':'Connection lost. Reconnect before sending messages or saving a job update.';
 }
-function pageContent(){return ({overview,attention:attentionPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,support:supportPage,team:teamPage,device:devicePage}[page])()}
+function pageContent(){return ({overview,attention:attentionPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
@@ -175,6 +184,17 @@ function board(full){
   return panel('Driver board',full?pill(moving.length+' open jobs','blue'):button('View board','page','board','link'),'<div class="arrivals"><div class="arrivalhead"><span>Driver</span><span>Last location</span><span>Status</span><span class="full-only">Destination</span><span>Due</span></div>'+(rows||'<p class="empty">No open deliveries.</p>')+'</div>','arrival '+(full?'full':''));
 }
 function boardPage(){return intro('Driver board','Latest reported place, ordered by delivery deadline.')+board(true)}
+function updatesPage(){
+  const cards=(data.jobUpdates||[]).map(update=>{
+    const title=update.kind==='assigned'?'New job assigned':update.kind==='reassigned'?'Job reassigned':'Job details changed';
+    const job=jobById(update.jobId);
+    return '<article class="attention-row"><div><h3>'+esc(title)+' · '+esc(update.jobId)+'</h3><small>'+esc(update.by)+' · '+esc(date.format(update.at))+'</small>'+
+      (update.changes.length?'<ul class="job-changes">'+update.changes.map(change=>'<li><strong>'+esc(change.label)+'</strong><p><small>Previous</small> <span>'+esc(change.before||'Not set')+'</span></p><p><small>Now</small> <span>'+esc(change.after||'Not set')+'</span></p></li>').join('')+'</ul>':'')+
+      '</div><div class="actions">'+(!update.read?pill('Unread','blue'):'')+(job?button('Open job','detail',job.id,'link'):'')+
+      (!update.read?button('Mark as read','read-job-update',update.id):'')+'</div></article>';
+  }).join('');
+  return intro('Job updates','Changes to your route, address, times and job instructions.')+panel('Recent updates','','<div class="panelbody">'+(cards||'<p class="empty">No job updates yet.</p>')+'</div>');
+}
 function supportPage(){
   const list=[...data.jobs].filter(job=>{
     const thread=data.threads[job.id];
@@ -207,9 +227,9 @@ function devicePage(){
   const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
   const canPush=data.pushKey&&'serviceWorker' in navigator&&'PushManager' in window;
   return intro('Device settings','Set up Relay on this device.')+'<div class="split">'+
-    panel('Notifications',pill(pushActive?'Enabled':'In-app alerts on',pushActive?'green':''),'<div class="panelbody setting-copy"><p>Get a device alert for support replies and missed pickup steps. Message contents stay in Relay.</p>'+(canPush?button(pushActive?'Turn off device alerts':'Enable device alerts',pushActive?'disable-notifications':'notifications','','primary'):'<p class="muted">Device alerts require the hosted app and a browser with push support.</p>')+'</div>')+
+    panel('Notifications',pill(pushActive?'Enabled':'In-app alerts on',pushActive?'green':''),'<div class="panelbody setting-copy"><p>Get a device alert for job changes, support replies and missed pickup steps. Message contents stay in Relay.</p>'+(canPush?button(pushActive?'Turn off device alerts':'Enable device alerts',pushActive?'disable-notifications':'notifications','','primary'):'<p class="muted">Device alerts require the hosted app and a browser with push support.</p>')+'</div>')+
     panel('Install Relay',installed?pill('Installed','green'):'','<div class="panelbody setting-copy"><p>'+esc(installed?'Relay is already open as an installed app.':'On Android, open Relay in Chrome. Choose Install app or Add to Home screen from the browser menu.')+'</p>'+(!installed&&installEvent?button('Install Relay','install','','primary'):'')+'</div>')+
-    (!inOffice()?panel('Collection location',gpsJob?pill('Monitoring on','green'):pill('Off'),'<div class="panelbody setting-copy"><p>Start monitoring on the collection job while parked. Relay checks the site boundary while this screen can receive location updates.</p>'+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div>'):'')+'</div>';
+    (!inOffice()?panel('Collection location',gpsJob?pill('Monitoring on','green'):pill('Off'),'<div class="panelbody setting-copy"><p>Start monitoring on the job when you are parked at the collection address. Relay checks for departure while it can receive location updates.</p>'+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div>'):'')+'</div>';
 }
 let returnFocus=null;
 function show(kind,id,title,body){
@@ -227,31 +247,34 @@ function contactDetails(job){
   const details=[['Client',job.client],['Client contact',job.clientContact],['Collection contact',job.collectionContact],['Delivery contact',job.deliveryContact]];
   return '<div class="vehicle-info">'+details.filter(([,value])=>value).map(([label,value])=>'<div><small>'+label+'</small>'+esc(value)+'</div>').join('')+'</div>';
 }
+function addresses(job){
+  return '<div class="two job-addresses"><div><small>Collection · '+esc(job.pick)+'</small><address>'+esc(job.collectionAddress||job.from)+'</address></div><div><small>Delivery due · '+esc(job.due)+'</small><address>'+esc(job.deliveryAddress||job.to)+'</address></div></div>';
+}
 function jobDetail(job){
   const missing=new Set(job.outstanding);
   const activelyDriving=!inOffice()&&job.step<4;
   const pickup=job.step<4?'<h3>Pickup checklist</h3><ul class="collection-list">'+[['collection confirmation','Confirm collection'],['collection photo','Attach a collection photo']].map(([item,label])=>'<li>'+pill(missing.has(item)?'Needed':'Complete or waived',missing.has(item)?'amber':'green')+'<span>'+label+'</span></li>').join('')+'</ul>':'';
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
-  const gps=activelyDriving&&job.site&&job.step>0?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(!data.previewOnly?button(gpsJob===job.id?'Stop collection monitoring':'Start collection monitoring','gps',job.id):'')+(data.demo?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>'+(data.previewOnly?'Try an arrival and departure using sample locations.':'Keep Relay open during monitoring. Use the app when parked.')+'</small>':'';
+  const gps=activelyDriving&&job.step>0&&job.step<3?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(!data.previewOnly?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>'+(data.previewOnly?'Try an arrival and departure using sample locations.':'Start monitoring at the collection address while parked. Keep Relay open for departure warnings.')+'</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
   const actions=inOffice()?button('Edit job','edit',job.id,'primary')+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
   const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
     const url=data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
     return '<a href="'+esc(url)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(url)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
   }).join('')+'</div>':'<small>No handover photos yet.</small>';
-  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p><div class="two"><div><small>Collection · '+esc(job.pick)+'</small>'+esc(job.from)+'</div><div><small>Delivery due · '+esc(job.due)+'</small>'+esc(job.to)+'</div></div>'+contactDetails(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo'):'')+'</div>');
+  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo'):'')+'</div>');
 }
 function vehicle(job){
   const history=data.jobs.filter(item=>item.plate.toUpperCase().replace(/\s/g,'')===job.plate.toUpperCase().replace(/\s/g,''));
-  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3>'+jobTable(history)+'</div>');
+  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+addresses(job)+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3>'+jobTable(history)+'</div>');
 }
 function edit(job){
   if(!inOffice())return;
   const drivers=data.people.filter(person=>person.role==='driver'&&(person.active||person.id===job?.driver));
-  show('edit',job?.id,job?'Edit job':'New job',form('job',hide('id',job?.id)+
-    '<div class="two">'+field('Vehicle','car',job?.car)+field('Registration','plate',job?.plate)+field('Client','client',job?.client)+field('Client contact','clientContact',job?.clientContact,'maxlength="160"')+field('Collection location','from',job?.from)+field('Delivery location','to',job?.to)+field('Collection contact','collectionContact',job?.collectionContact,'maxlength="160"')+field('Delivery contact','deliveryContact',job?.deliveryContact,'maxlength="160"')+field('Collection time','pick',job?.pick??'09:00','type="time" required')+field('Delivery deadline','due',job?.due??'12:00','type="time" required')+'</div>'+
-    '<label>Assigned driver<select name="driver" required><option value="">Select a driver</option>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===job?.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>'+area('Job instructions','notes',job?.notes)+
-    '<details '+(job?.site?'open':'')+'><summary>Collection site monitoring</summary><div class="form"><small>Enter collection coordinates to enable departure checks at this job.</small><div class="two">'+field('Latitude','latitude',job?.site?.lat,'inputmode="decimal"')+field('Longitude','longitude',job?.site?.lon,'inputmode="decimal"')+'</div>'+field('Site radius in metres','radius',job?.site?.radius??150,'type="number" min="75" max="500"')+'</div></details>','Save job'));
+  show('edit',job?.id,job?'Edit job':'New job',form('job',hide('id',job?.id)+hide('revision',job?.detailsRevision||0)+
+    '<div class="two">'+field('Vehicle','car',job?.car)+field('Registration','plate',job?.plate)+field('Client','client',job?.client)+field('Client contact','clientContact',job?.clientContact,'maxlength="160"')+field('Collection town or city','from',job?.from)+field('Delivery town or city','to',job?.to)+field('Collection contact','collectionContact',job?.collectionContact,'maxlength="160"')+field('Delivery contact','deliveryContact',job?.deliveryContact,'maxlength="160"')+field('Collection time','pick',job?.pick??'09:00','type="time" required')+field('Delivery deadline','due',job?.due??'12:00','type="time" required')+'</div>'+
+    '<small>Include a building or unit number and postcode where applicable.</small><div class="two">'+area('Full collection address','collectionAddress',job?.collectionAddress,500,!job||!!job.collectionAddress)+area('Full delivery address','deliveryAddress',job?.deliveryAddress,500,!job||!!job.deliveryAddress)+'</div>'+
+    '<label>Assigned driver<select name="driver" required><option value="">Select a driver</option>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===job?.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>'+area('Job instructions','notes',job?.notes),'Save job'));
 }
 function staff(person){
   if(!manage())return;
@@ -273,7 +296,7 @@ function override(scope,id){
 }
 function step(job){
   const missing=job.step===2&&job.outstanding.length&&!job.pickupMuted;
-  show('step',job.id,stages[job.step+1],form('step',hide('id',job.id)+hide('from',job.step)+
+  show('step',job.id,stages[job.step+1],form('step',hide('id',job.id)+hide('from',job.step)+hide('revision',job.detailsRevision||0)+
     (missing?'<div class="collection-alert"><strong>Check before leaving</strong><p>Still needed: '+esc(job.outstanding.join(' and '))+'.</p>'+check('Continue with an incomplete checklist','acknowledged',false)+'</div>':'')+
     field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'required maxlength="100"'),'Save status'));
 }
@@ -328,23 +351,38 @@ async function installRelay(){
   if(data)render();
 }
 function stopGPS(){
+  gpsGeneration++;
   if(gpsWatch!==null)navigator.geolocation.clearWatch(gpsWatch);
   gpsWatch=null;gpsJob='';gpsLast=0;
 }
-function toggleGPS(job){
+async function toggleGPS(job){
   if(gpsJob===job.id){stopGPS();jobDetail(job);return}
   if(!navigator.geolocation||!isSecureContext){notify('Collection monitoring requires a secure browser with location support.');return}
   stopGPS();
   gpsJob=job.id;
+  gpsRevision=job.collectionRevision||0;
+  const revision=gpsRevision,generation=gpsGeneration;
+  const options={enableHighAccuracy:true,maximumAge:0,timeout:20000};
+  const locationFields=coords=>({id:job.id,siteRevision:revision,lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy});
+  const fail=error=>{
+    if(gpsJob!==job.id||gpsGeneration!==generation)return;
+    stopGPS();notify(error.message||'Collection monitoring could not read your location.');
+    if(modalKind==='detail'&&modalId===job.id)jobDetail(jobById(job.id)||job);
+  };
+  if(!job.siteConfigured){
+    try{
+      const {coords}=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,options));
+      if(gpsJob!==job.id||gpsGeneration!==generation||gpsRevision!==revision)return;
+      await act('site',{...locationFields(coords),mode:'anchor'});
+    }catch(error){fail(error);return}
+  }
+  if(gpsJob!==job.id||gpsGeneration!==generation||gpsRevision!==revision)return;
   gpsWatch=navigator.geolocation.watchPosition(({coords})=>{
-    if(document.hidden||gpsJob!==job.id||Date.now()-gpsLast<4000)return;
+    if(document.hidden||gpsJob!==job.id||gpsGeneration!==generation||gpsRevision!==revision||Date.now()-gpsLast<4000)return;
     gpsLast=Date.now();
-    act('site',{id:job.id,lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy}).catch(error=>notify(error.message));
-  },()=>{
-    stopGPS();notify('Collection monitoring could not read your location.');
-    if(modalKind==='detail'&&modalId===job.id)jobDetail(job);
-  },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
-  jobDetail(job);
+    act('site',locationFields(coords)).catch(fail);
+  },fail,options);
+  if(modalKind==='detail'&&modalId===job.id)jobDetail(jobById(job.id)||job);
 }
 async function touch(force=false){
   if(!data||document.hidden||!force&&Date.now()-lastTouch<20000)return;
@@ -394,21 +432,34 @@ async function refresh(force=false){
     if(version!==viewVersion)return;
     const initial=firstSnapshot;
     const newMessages=snapshot.jobs.flatMap(job=>incoming(job,snapshot)).filter(message=>!seen.has(message.id));
+    const newUpdates=(snapshot.jobUpdates||[]).filter(update=>!update.read&&!seenJobUpdates.has(update.id));
     const watchJob=gpsJob?snapshot.jobs.find(job=>job.id===gpsJob):null;
     const warning=watchJob?.warning;
     const newWarning=warning&&warning.at!==jobById(gpsJob)?.warning?.at;
     const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
-    if(gpsJob&&!snapshot.jobs.some(job=>job.id===gpsJob&&job.step<4))stopGPS();
-    if(initial){page=['jobs','support'].includes(initialScreen)?initialScreen:snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
+    if(gpsJob&&(!watchJob||watchJob.step>=3||(watchJob.collectionRevision||0)!==gpsRevision))stopGPS();
+    if(initial){page=['jobs','support','updates'].includes(initialScreen)?initialScreen:snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
     data=snapshot;
     networkOnline=true;
     newMessages.forEach(message=>seen.add(message.id));
+    newUpdates.forEach(update=>seenJobUpdates.add(update.id));
     if(!initial&&newMessages.length)announce(newMessages.length);
+    if(!initial&&newUpdates.length)notify('Job details changed. Check Updates when parked.');
     updateView(force||initial);
     if(newWarning){
       notify(warning.text+' Pull over safely before using Relay.');
     }
     if(siteChanged&&modalKind==='detail'&&modalId===gpsJob&&!document.activeElement?.matches('input,select,textarea'))jobDetail(jobById(gpsJob));
+    if(!initial&&modal.open&&newUpdates.some(update=>update.jobId===modalId)){
+      const current=jobById(modalId);
+      if(!current)closeModal();
+      else if(modalKind==='detail'&&!document.activeElement?.matches('input,select,textarea')){
+        jobDetail(current);
+        modal.querySelector('[data-action="close"]').insertAdjacentHTML('afterend','<small role="status">Dispatch updated this job. Check the details below.</small>');
+      }else if(!modal.querySelector('[data-job-changed]')){
+        modal.insertAdjacentHTML('afterbegin','<p class="alert-banner" role="status" data-job-changed>Dispatch updated this job. Reopen it to review the latest details.</p>');
+      }
+    }
     if(initial){
       touch(true);
       serviceWorker().catch(()=>{});
@@ -448,7 +499,8 @@ document.addEventListener('click',async event=>{
       case 'check':if(job)checkIn(job);break;
       case 'notifications':await enableNotifications();break;
       case 'disable-notifications':await disableNotifications();break;
-      case 'gps':if(id==='stop'){stopGPS();render()}else if(job)toggleGPS(job);break;
+      case 'gps':if(id==='stop'){stopGPS();render()}else if(job)await toggleGPS(job);break;
+      case 'read-job-update':await act('read-job-update',{updateId:Number(id)});break;
       case 'arrive':
       case 'leave':if(job){await act('site',{id,mode:action});const updated=jobById(id);jobDetail(updated);notify(updated.warning?.text||(action==='arrive'?'Demo arrival recorded.':'Demo departure recorded.'));}break;
       case 'override-job':override('job',id);break;
@@ -496,7 +548,7 @@ document.addEventListener('submit',async event=>{
     }
     for(const key of ['flag','mute','confirmation','photo','acknowledged'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
     if(kind==='staff')values.active=values.active==='yes';
-    if(['update-issue','resolve','undo-issue'].includes(kind))values.revision=Number(values.revision);
+    if(['job','step','update-issue','resolve','undo-issue'].includes(kind))values.revision=Number(values.revision);
     if(kind==='photo'){
       const file=values.image;
       if(!file?.size||file.size>3*1024*1024)throw new Error('Choose a photo up to 3 MB.');
@@ -540,7 +592,7 @@ window.addEventListener('appinstalled',()=>{installEvent=null;if(data&&page==='d
 window.addEventListener('offline',()=>{networkOnline=false;if(data)updateCues()});
 window.addEventListener('online',()=>{if(data)refresh()});
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
-  if(data&&event.data?.type==='relay-navigate'&&['jobs','support'].includes(event.data.screen))setPage(event.data.screen);
+  if(data&&event.data?.type==='relay-navigate'&&['jobs','support','updates'].includes(event.data.screen))setPage(event.data.screen);
 });
 window.addEventListener('pagehide',()=>{
   if(data)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'presence',tab,closed:true})}).catch(()=>{});

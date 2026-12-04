@@ -22,8 +22,8 @@ The same container can run on another Node/Docker host with a persistent writabl
 ## Android installation, notifications and location
 
 1. Open the hosted HTTPS link in Chrome on Android. Sign in, choose **Device**, then **Install Relay**. If the browser has no inline install button, use Chrome’s **Install app** or **Add to Home screen** menu.
-2. Open Relay from the home screen. Under **Device**, enable device alerts and accept the Android/browser permission. Support and collection reminders can then arrive while the app is closed, subject to OS and browser notification settings and an active Relay session. Relay generates its push identity once and keeps it on the persistent disk. Set `RELAY_PUSH_CONTACT` to a monitored `mailto:` address if desired.
-3. For location, enter a collection site's coordinates and radius in the office job form. Once the driver starts collection, open that job while parked, choose **Start collection monitoring**, and grant location permission. The app checks GPS accuracy and confirms a departure using two outside readings after an inside reading. The driver board shows the last town reported at a status change or parked check-in.
+2. Open Relay from the home screen. Under **Device**, enable device alerts and accept the Android/browser permission. Job updates, support replies and collection reminders can then arrive while the app is closed, subject to OS and browser notification settings and an active Relay session. Relay generates its push identity once and keeps it on the persistent disk. Set `RELAY_PUSH_CONTACT` to a monitored `mailto:` address if desired.
+3. Enter the full collection and delivery addresses in the job form. At the collection address, the parked driver opens the job, chooses **I’m at collection · start monitoring**, and grants location permission. Relay uses the phone's location to mark the site and checks two outside readings before confirming a departure. A changed collection address needs a new arrival fix. The driver board shows the last town reported at a status change or parked check-in.
 4. Installing Relay does not give it continuous background location access. Keep the app open for site monitoring. The collection checklist also warns the driver before saving **Start delivery** with required tasks outstanding.
 
 ## Client walkthrough
@@ -34,6 +34,10 @@ The same container can run on another Node/Docker host with a persistent writabl
 4. Sign in separately as the owner. Under **Staff**, check recent activity and presence. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
 5. Complete delivery from the driver account. The office can download handover photos and see the completed move in the vehicle history.
 
+### Driver job updates
+
+In **Updates**, drivers can see what changed, including the previous and new address, time or instructions. Editing without changes produces no alert. Assigned drivers with device notifications enabled get an alert without client details on the lock screen. Drivers can mark each update as read. An assignment removed from a driver shows a reassignment notice and stops sharing the job details.
+
 ### Issues and resolution history
 
 **Need attention** has Open and Resolved views. Use **View history** to see the previous and new issue states, who made the change, and any notes. When resolving an issue, use **What was done?** to record the fix. The owner can undo the latest edit or resolution by choosing **Undo last change**. Undo restores the previous issue state and appears in the history alongside the original change. Newer changes, job status updates, check-ins and photos are protected from accidental overwrite.
@@ -42,5 +46,5 @@ The same container can run on another Node/Docker host with a persistent writabl
 
 - Message and job changes sync across active browsers. In-app unread alerts work without browser permissions. Device alerts use Web Push on supported HTTPS browsers. The quick-help button returns guidance from the job and does not send data to an external AI service.
 - Presence indicates recent app interaction. An inactive or hidden tab times out after five minutes, and a normal tab close can mark it inactive sooner. The owner activity feed records sign-ins and dispatch actions.
-- Real collection-site checks use browser location while the driver has Relay open. Each job needs site coordinates and a radius. The server checks the boundary and stores the warning and evidence status. Continuous tracking while closed requires a native location integration.
+- Real collection-site checks use browser location while the driver has Relay open. The driver starts monitoring while parked at the collection address. The server checks the boundary and stores the warning and evidence status. Continuous tracking while closed requires a native location integration.
 - This build is for the client pilot with fictional details. Before onboarding live staff, agree what activity and location data the business needs, set a retention policy, configure backup and recovery, and validate the chosen devices on actual collections.

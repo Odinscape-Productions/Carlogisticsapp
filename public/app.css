@@ -213,3 +213,11 @@ dialog .panelhead { padding:0 0 6px;min-height:40px }
   .panelhead label { flex:1 }
   .collection-list .pill { max-width:102px }
 }
+
+.job-addresses address,.job-changes span { white-space:pre-line;overflow-wrap:anywhere;font-style:normal }
+.job-addresses { margin-block:4px }
+.job-changes { display:grid;gap:9px;list-style:none;padding:0;margin:10px 0 0 }
+.job-changes li { background:#f2f6fb;border:1px solid var(--line);border-radius:9px;padding:8px 10px }
+.job-changes p { margin:4px 0 0 }
+.job-changes small { display:inline-block;min-width:60px }
+@media(max-width:460px){.job-addresses{grid-template-columns:1fr}.driver-app .side .nav{padding-inline:6px;gap:5px}}
