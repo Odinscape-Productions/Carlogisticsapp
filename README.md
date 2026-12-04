@@ -34,6 +34,10 @@ The same container can run on another Node/Docker host with a persistent writabl
 4. Sign in separately as the owner. Under **Staff**, check recent activity and presence. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
 5. Complete delivery from the driver account. The office can download handover photos and see the completed move in the vehicle history.
 
+### Issues and resolution history
+
+**Need attention** has Open and Resolved views. Use **View history** to see the previous and new issue states, who made the change, and any notes. When resolving an issue, use **What was done?** to record the fix. The owner can undo the latest edit or resolution by choosing **Undo last change**. Undo restores the previous issue state and appears in the history alongside the original change. Newer changes, job status updates, check-ins and photos are protected from accidental overwrite.
+
 ## Pilot scope
 
 - Message and job changes sync across active browsers. In-app unread alerts work without browser permissions. Device alerts use Web Push on supported HTTPS browsers. The quick-help button returns guidance from the job and does not send data to an external AI service.

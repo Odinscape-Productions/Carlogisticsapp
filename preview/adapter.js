@@ -54,7 +54,7 @@
       const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
       requireThat(!office(current)&&format&&['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Use a JPEG, PNG or WebP handover photo.',400);
       job.photos.push({id:crypto.randomUUID(),stage:input.stage,extension:format[1],data:input.data,at:Date.now()});
-      clearCompletedWarning(job,current,Date.now());
+      clearCompletedWarning(workspace,job,current,current,Date.now());
       logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id);
     }else if(input.action==='staff'){
       const owner=current.role==='owner';

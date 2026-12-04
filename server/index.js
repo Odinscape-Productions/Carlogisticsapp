@@ -264,7 +264,7 @@ export function makeRelay(options){
             const id=randomUUID();
             db.prepare('INSERT INTO photos VALUES(?,?,?,?)').run(id,job.id,file.type,file.bytes);
             job.photos.push({id,stage:input.stage,at:Date.now(),extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
-            clearCompletedWarning(job,actor,Date.now());
+            clearCompletedWarning(workspace,job,actor,actor,Date.now());
             logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id);
             return;
           }
@@ -275,7 +275,7 @@ export function makeRelay(options){
             const recipients=office(actor)?[affected.driver]:workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id);
             return {kind:'support',recipients};
           }
-          if(affected?.warning&&affected.warning!==previousWarning){
+          if(input.action!=='undo-issue'&&affected?.warning&&affected.warning!==previousWarning){
             const recipients=new Set([affected.driver,...workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id)]);
             return {kind:'pickup',recipients};
           }

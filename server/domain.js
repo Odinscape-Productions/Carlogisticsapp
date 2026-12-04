@@ -47,10 +47,22 @@ export function outstanding(job,driver,now){
     ...(!rules.photo&&!job.photos.some(photo=>photo.stage==='Collection')?['collection photo']:[])
   ];
 }
-export function clearCompletedWarning(job,driver,now){
+const attentionSnapshot=job=>({issue:job.issue||'',warning:job.warning||null});
+const attentionRevision=job=>job.attentionHistory?.at(-1)?.revision||0;
+function changeAttention(state,job,user,after,kind,note,now){
+  const before=attentionSnapshot(job);
+  if(JSON.stringify(before)===JSON.stringify(after))return;
+  const revision=attentionRevision(job)+1;
+  job.issue=after.issue;
+  if(after.warning)job.warning=after.warning;
+  else delete job.warning;
+  (job.attentionHistory??=[]).push({revision,kind,note,by:user.name,actorId:user.id,at:now,before,after});
+  logEvent(state,user,kind,job.id,now);
+}
+export function clearCompletedWarning(state,job,driver,user,now){
   if(job.warning&&!outstanding(job,driver,now).length){
-    if(job.issue===job.warning.text)job.issue='';
-    delete job.warning;
+    const issue=job.issue===job.warning.text?'':job.issue||'';
+    changeAttention(state,job,user,{issue,warning:null},'Cleared pickup warning','Collection requirements completed or waived.',now);
   }
 }
 function distance(a,b){
@@ -84,9 +96,8 @@ function positionEvent(state,job,user,input,now){
 function warnPickup(state,job,driver,now,test,prefix){
   const missing=outstanding(job,driver,now);
   if(!missing.length||effectiveRules(job,driver,now).mute||job.warning)return;
-  job.warning={text:prefix+' Still needed: '+missing.join(' and ')+'.',at:now,test};
-  job.issue=job.warning.text;
-  logEvent(state,driver,test?'Simulated pickup departure alert':'Pickup departure alert',job.id,now);
+  const warning={text:prefix+' Still needed: '+missing.join(' and ')+'.',at:now,test};
+  changeAttention(state,job,driver,{issue:job.issue||warning.text,warning},test?'Simulated pickup warning':'Pickup warning raised',warning.text,now);
 }
 function newId(state){return 'RL-'+state.nextJob++}
 export function editJob(state,user,input,now){
@@ -130,7 +141,7 @@ export function applyAction(state,user,input,now=Date.now()){
     requireThat(input.mute===true||input.confirmation===true||input.photo===true,'Choose at least one exception.');
     target.override={reason,until:now+hours*3_600_000,mute:input.mute===true,confirmation:input.confirmation===true,photo:input.photo===true};
     const changedJobs=input.scope==='driver'?state.jobs.filter(job=>job.driver===target.id):[target];
-    for(const job of changedJobs)clearCompletedWarning(job,state.users.find(person=>person.id===job.driver),now);
+    for(const job of changedJobs)clearCompletedWarning(state,job,state.users.find(person=>person.id===job.driver),user,now);
     logEvent(state,user,'Set pickup override',target.id+' · '+reason,now);
     return;
   }
@@ -149,7 +160,7 @@ export function applyAction(state,user,input,now=Date.now()){
       }
       job.step++;
       job.location=place;job.locationAt=now;job.check='';job.checkNote='';
-      clearCompletedWarning(job,driver,now);
+      clearCompletedWarning(state,job,driver,user,now);
       logEvent(state,user,stages[job.step],job.id,now);
       break;
     }
@@ -158,7 +169,7 @@ export function applyAction(state,user,input,now=Date.now()){
       const place=text(input.location,100),note=text(input.note,240);
       requireThat(place&&checkIns.includes(input.status),'Enter a location and choose a check-in status.');
       job.location=place;job.locationAt=now;job.check=input.status;job.checkNote=note;
-      if(input.flag===true)job.issue=note||input.status;
+      if(input.flag===true)changeAttention(state,job,user,{issue:note||input.status,warning:job.warning||null},job.issue?'Updated issue':'Raised issue',input.status,now);
       logEvent(state,user,'Parked check-in',job.id,now);
       break;
     }
@@ -166,11 +177,30 @@ export function applyAction(state,user,input,now=Date.now()){
       requireThat(isDriver,'Only the assigned driver can report location.',403);
       positionEvent(state,job,user,input,now);
       break;
-    case 'resolve':
+    case 'update-issue':
+    case 'resolve':{
       requireThat(!isDriver,'Office access required.',403);
-      job.issue='';delete job.warning;
-      logEvent(state,user,'Resolved job issue',job.id,now);
+      requireThat(Number.isSafeInteger(input.revision)&&input.revision===attentionRevision(job),'The issue has changed. Open the latest version and try again.',409);
+      requireThat(job.issue||job.warning,'This issue is already resolved.',409);
+      const note=text(input.note,500);
+      if(action==='resolve')changeAttention(state,job,user,{issue:'',warning:null},'Resolved issue',note,now);
+      else {
+        const issue=text(input.issue,500);
+        requireThat(issue,'Enter the issue description.');
+        requireThat(issue!==job.issue,'Change the issue description before saving.');
+        changeAttention(state,job,user,{issue,warning:job.warning||null},'Updated issue',note,now);
+      }
       break;
+    }
+    case 'undo-issue':{
+      requireThat(user.role==='owner','Only the company owner can undo an issue change.',403);
+      const latest=job.attentionHistory?.at(-1);
+      requireThat(latest&&input.revision===latest.revision,'A newer change was made. Review the latest activity before undoing.',409);
+      requireThat(latest.kind!=='Undid issue change'&&(latest.before.issue||latest.before.warning),'There is no previous issue state to restore.',409);
+      requireThat(JSON.stringify(attentionSnapshot(job))===JSON.stringify(latest.after),'The issue has changed. Review the latest activity before undoing.',409);
+      changeAttention(state,job,user,latest.before,'Undid issue change',latest.kind+' by '+latest.by,now);
+      break;
+    }
     case 'send':{
       const message=text(input.message,1200);
       requireThat(message,'Write a message first.');
@@ -224,7 +254,7 @@ export function viewFor(state,user,presence,now=Date.now()){
     online:state.users.some(person=>person.active&&office(person)&&person.available===true&&presence[person.id]?.active),
     jobs:jobs.map(job=>{
       const driver=state.users.find(person=>person.id===job.driver);
-      return {...job,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
+      return {...job,attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
         siteState:undefined,override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
         outstanding:outstanding(job,driver,now)};
     }),
