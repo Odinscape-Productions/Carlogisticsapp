@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: relay-dispatch
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    disk:
+      name: relay-data
+      mountPath: /app/data
+      sizeGB: 5
+    envVars:
+      - key: RELAY_OWNER_LOGIN
+        sync: false
+      - key: RELAY_OWNER_PASSWORD
+        sync: false
+      - key: RELAY_DEMO
+        value: "true"
+      - key: RELAY_DEMO_PASSWORD
+        sync: false

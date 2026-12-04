@@ -1,0 +1,263 @@
+import { createServer } from 'node:http';
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { dirname, extname, join } from 'node:path';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, requireThat, STALE, text, viewFor } from './domain.js';
+
+const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
+const assets=new Map([['/','index.html'],['/app.js','app.js'],['/app.css','app.css']]);
+const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+const sessionAge=12*60*60_000;
+const photoLimit=3*1024*1024;
+const jsonLimit=photoLimit*4/3+4096;
+const sessionCookie='relay_session';
+const digest=value=>createHash('sha256').update(value).digest('hex');
+
+function hashPassword(password){
+  const salt=randomBytes(16).toString('hex');
+  return salt+':'+scryptSync(password,salt,64).toString('hex');
+}
+function verify(password,stored){
+  const [salt,hex]=stored.split(':');
+  return timingSafeEqual(scryptSync(password,salt,64),Buffer.from(hex,'hex'));
+}
+function initialData(options){
+  const owner={id:'owner',name:options.ownerName||'Company owner',role:'owner',login:options.ownerLogin,active:true,passwordHash:hashPassword(options.ownerPassword)};
+  const state={users:[owner],jobs:[],threads:{},read:{},audit:[],nextMessage:1,nextJob:1046,demo:options.demo===true};
+  if(!options.demo)return state;
+  const demoHash=hashPassword(options.demoPassword);
+  state.users.push(
+    {id:'office',name:'Morgan Ellis',role:'admin',login:'office',active:true,passwordHash:demoHash},
+    {id:'jamie',name:'Jamie Cole',role:'driver',login:'driver',active:true,passwordHash:demoHash},
+    {id:'taylor',name:'Taylor Reed',role:'driver',login:'taylor',active:true,passwordHash:demoHash}
+  );
+  const site={lat:53.522,lon:-1.131,radius:150};
+  state.jobs=[
+    {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',driver:'jamie',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',step:3,location:'Pontefract',client:'Crownline Motor Group',clientContact:'Fleet desk',site},
+    {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',site:{lat:53.381,lon:-1.47,radius:150},issue:'Collection contact has asked for a callback.'},
+    {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager',site:{lat:53.552,lon:-1.48,radius:150}}
+  ].map(job=>({photos:[],collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Ask for the keys and confirm the vehicle registration.',...job}));
+  state.threads['RL-1043']={owner:'',status:'open',messages:[{id:state.nextMessage++,name:'Taylor Reed',side:'driver',text:'I’m parked at collection. Could someone follow up with the contact?',at:Date.now()}]};
+  return state;
+}
+function cookieToken(req){
+  return (req.headers.cookie||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(sessionCookie+'='))?.slice(sessionCookie.length+1)||'';
+}
+function readBody(req){
+  requireThat(req.headers['content-type']?.split(';')[0]==='application/json','Send a JSON request.',415);
+  return (async()=>{
+    const buffers=[];
+    let size=0;
+    for await(const chunk of req){
+      size+=chunk.length;
+      requireThat(size<=jsonLimit,'The upload is too large.',413);
+      buffers.push(chunk);
+    }
+    try{return JSON.parse(Buffer.concat(buffers).toString('utf8'))}
+    catch{requireThat(false,'Invalid JSON.')}
+  })();
+}
+function response(res,status,data,headers={}){
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8',...headers});
+  res.end(JSON.stringify(data));
+}
+function fileBytes(data){
+  const match=typeof data==='string'&&/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(data);
+  requireThat(match,'Choose a JPEG, PNG or WebP photo.');
+  const bytes=Buffer.from(match[2],'base64');
+  requireThat(bytes.length&&bytes.length<=photoLimit,'Photos must be no larger than 3 MB.',413);
+  const signatures={
+    'image/jpeg':()=>bytes[0]===255&&bytes[1]===216&&bytes[2]===255,
+    'image/png':()=>bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')),
+    'image/webp':()=>bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'
+  };
+  requireThat(signatures[match[1]](),'The contents do not match the image format.');
+  return {type:match[1],bytes};
+}
+export function makeRelay(options){
+  const {dbPath,origin,secure}=options;
+  if(dbPath!==':memory:')mkdirSync(dirname(dbPath),{recursive:true});
+  const db=new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA journal_mode=WAL;
+    PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY, json TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS presence(tab TEXT NOT NULL, token TEXT NOT NULL, actor TEXT NOT NULL, updated INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(token,tab));
+    CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, job TEXT NOT NULL, type TEXT NOT NULL, bytes BLOB NOT NULL);
+  `);
+  const load=db.prepare('SELECT json FROM workspace WHERE id=1');
+  const save=db.prepare('UPDATE workspace SET json=? WHERE id=1');
+  const fallbackHash=hashPassword(randomBytes(32).toString('hex'));
+  if(!load.get()){
+    requireThat(options.ownerLogin&&typeof options.ownerPassword==='string'&&options.ownerPassword.length>=12,'Set RELAY_OWNER_LOGIN and RELAY_OWNER_PASSWORD (12 characters minimum).');
+    requireThat(!options.demo||(options.demoPassword?.length>=12&&options.ownerPassword!==options.demoPassword&&!['office','driver','taylor'].includes(options.ownerLogin)),'The demo requires a separate password at least 12 characters long and a unique owner login.');
+    db.prepare('INSERT INTO workspace VALUES(1,?)').run(JSON.stringify(initialData(options)));
+  }
+  const state=()=>JSON.parse(load.get().json);
+  function update(fn){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const workspace=state();
+      const result=fn(workspace);
+      save.run(JSON.stringify(workspace));
+      db.exec('COMMIT');
+      return result;
+    }catch(error){db.exec('ROLLBACK');throw error}
+  }
+  function actorFor(workspace,token){
+    const session=db.prepare('SELECT actor FROM sessions WHERE token=? AND expires>?').get(token,Date.now());
+    const user=workspace.users.find(person=>person.id===session?.actor&&person.active);
+    requireThat(user,'Please sign in.',401);
+    return user;
+  }
+  function presence(){
+    const now=Date.now();
+    const seen=Object.create(null);
+    for(const point of db.prepare('SELECT actor, updated, closed FROM presence').iterate()){
+      const item=seen[point.actor]??={active:false,last:0};
+      item.active||=!point.closed&&now-point.updated<STALE;
+      item.last=Math.max(item.last,point.updated);
+    }
+    return seen;
+  }
+  const attempts=new Map();
+  function cookie(value,maxAge){
+    return sessionCookie+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+maxAge+(secure?'; Secure':'');
+  }
+  function staff(workspace,actor,input){
+    requireThat(mayManage(actor),'Staff management access required.',403);
+    const current=workspace.users.find(person=>person.id===input.id);
+    const owner=actor.role==='owner';
+    requireThat(!input.id||current,'Staff account unavailable.',404);
+    requireThat(current?.role!=='owner'&&(owner||current?.role!=='admin'),'This account can only be managed by its owner.',403);
+    const name=text(input.name,100),login=text(input.login,60).toLowerCase(),password=text(input.password,200);
+    requireThat(name&&/^[a-z0-9][a-z0-9._-]{2,59}$/.test(login)&&['office','driver',...(owner?['admin']:[])].includes(input.role),'Enter a name, username and valid role.');
+    requireThat(owner||!current||input.active===current.active,'Only the company owner can disable or re-enable staff access.',403);
+    requireThat(!workspace.users.some(person=>person.login===login&&person.id!==current?.id),'This username is already used.',409);
+    requireThat(current&&!password||password.length>=12,'Use at least 12 characters for the password.');
+    const fields={name,login,role:input.role,active:current?(owner?input.active===true:current.active):true};
+    if(password)fields.passwordHash=hashPassword(password);
+    if(current){
+      if(!fields.active||password||current.role!==fields.role)db.prepare('DELETE FROM sessions WHERE actor=?').run(current.id);
+      if(!fields.active)db.prepare('UPDATE presence SET closed=1 WHERE actor=?').run(current.id);
+      Object.assign(current,fields);
+    }else workspace.users.push({id:randomUUID(),...fields});
+    logEvent(workspace,actor,!fields.active?'Disabled staff access':current?'Edited staff account':'Created staff account',name);
+  }
+  const listener=async(req,res)=>{
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('X-Frame-Options','DENY');
+    res.setHeader('Permissions-Policy','geolocation=(self), camera=(self)');
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+    try{
+      const route=new URL(req.url,'http://relay.invalid').pathname;
+      if(req.method==='GET'&&assets.has(route)){
+        const file=assets.get(route);
+        res.writeHead(200,{'Content-Type':assetTypes[extname(file)]});
+        res.end(readFileSync(join(assetsDir,file)));return;
+      }
+      if(req.method==='GET'&&route==='/health'){response(res,200,{ok:true});return}
+      const token=digest(cookieToken(req));
+      if(req.method==='POST')
+        requireThat(req.headers.origin===origin||(options.development&&req.headers.origin==='http://'+req.headers.host),'Request origin could not be verified.',403);
+      if(req.method==='POST'&&route==='/api/login'){
+        const input=await readBody(req);
+        const login=text(input?.login,60).toLowerCase(),password=text(input?.password,200);
+        const now=Date.now();
+        for(const [key,item] of attempts)if(item.until<now)attempts.delete(key);
+        const rateKey=req.socket.remoteAddress||'local';
+        const count=attempts.get(rateKey)??{number:0,until:now+5*60_000};
+        requireThat(count.number<30,'Too many sign-in attempts. Try again in five minutes.',429);
+        const user=state().users.find(person=>person.login===login&&person.active);
+        const matches=verify(password,user?.passwordHash||fallbackHash);
+        if(!user||!matches){
+          count.number++;attempts.set(rateKey,count);
+          requireThat(false,'Username or password is incorrect.',401);
+        }
+        const value=randomBytes(32).toString('base64url');
+        db.prepare('DELETE FROM sessions WHERE expires<=? OR token=?').run(now,token);
+        db.prepare('DELETE FROM presence WHERE updated<?').run(now-30*24*60*60_000);
+        db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(value),user.id,now+sessionAge);
+        update(workspace=>logEvent(workspace,user,'Signed in'));
+        response(res,200,{ok:true},{'Set-Cookie':cookie(value,sessionAge/1000)});return;
+      }
+      if(req.method==='POST'&&route==='/api/logout'){
+        try{
+          const actor=actorFor(state(),token);
+          update(workspace=>logEvent(workspace,actor,'Signed out'));
+        }catch(error){if(error.status!==401)throw error}
+        db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+        db.prepare('UPDATE presence SET closed=1 WHERE token=?').run(token);
+        response(res,200,{ok:true},{'Set-Cookie':cookie('',0)});return;
+      }
+      if(req.method==='GET'&&route==='/api/state'){
+        const workspace=state();
+        response(res,200,viewFor(workspace,actorFor(workspace,token),presence()));return;
+      }
+      if(req.method==='GET'&&/^\/api\/photo\/[a-f0-9-]{36}$/.test(route)){
+        const workspace=state(),actor=actorFor(workspace,token);
+        const photo=db.prepare('SELECT job,type,bytes FROM photos WHERE id=?').get(route.split('/').at(-1));
+        requireThat(photo,'Photo unavailable.',404);
+        const job=allowedJob(workspace,actor,photo.job);
+        const metadata=job.photos.find(item=>item.id===route.split('/').at(-1));
+        requireThat(metadata,'Photo unavailable.',404);
+        const extension={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[photo.type];
+        res.writeHead(200,{'Content-Type':photo.type,'Content-Disposition':'inline; filename="'+job.id+'-'+metadata.stage.toLowerCase()+'.'+extension+'"'});
+        res.end(Buffer.from(photo.bytes));return;
+      }
+      if(req.method==='POST'&&route==='/api/action'){
+        const input=await readBody(req);
+        requireThat(input&&typeof input==='object'&&!Array.isArray(input),'Invalid request.');
+        if(input.action==='presence'){
+          const actor=actorFor(state(),token);
+          requireThat(typeof input.tab==='string'&&/^[a-z0-9-]{8,80}$/i.test(input.tab),'Invalid tab.');
+          if(input.closed===true)db.prepare('UPDATE presence SET closed=1 WHERE token=? AND tab=?').run(token,input.tab);
+          else db.prepare('INSERT INTO presence VALUES(?,?,?,?,0) ON CONFLICT(token,tab) DO UPDATE SET updated=excluded.updated,closed=0').run(input.tab,token,actor.id,Date.now());
+          response(res,200,{ok:true});return;
+        }
+        update(workspace=>{
+          const actor=actorFor(workspace,token);
+          if(input.action==='staff'){staff(workspace,actor,input);return}
+          if(input.action==='photo'){
+            const job=allowedJob(workspace,actor,input.id);
+            requireThat(!office(actor),'Only the assigned driver can attach photos.',403);
+            requireThat(['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Choose a photo stage. A job can contain up to 20 photos.');
+            const file=fileBytes(input.data);
+            const id=randomUUID();
+            db.prepare('INSERT INTO photos VALUES(?,?,?,?)').run(id,job.id,file.type,file.bytes);
+            job.photos.push({id,stage:input.stage,at:Date.now(),extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
+            clearCompletedWarning(job,actor,Date.now());
+            logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id);
+            return;
+          }
+          applyAction(workspace,actor,input);
+        });
+        response(res,200,{ok:true});return;
+      }
+      response(res,404,{error:'Page unavailable.'});
+    }catch(error){
+      if(!error.status)console.error(error);
+      if(!res.headersSent)response(res,error.status||500,{error:error.status?error.message:'Relay could not complete this request.'});
+      else res.end();
+    }
+  };
+  return {server:createServer(listener),close:()=>db.close()};
+}
+
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
+  const port=Number(process.env.PORT||8080);
+  const production=process.env.NODE_ENV==='production';
+  const origin=process.env.RELAY_PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:'+port;
+  if(production&&!origin.startsWith('https://'))throw new Error('Set RELAY_PUBLIC_ORIGIN to the HTTPS URL of this deployment.');
+  const {server}=makeRelay({
+    dbPath:join(process.env.RELAY_DATA_DIR||'data','relay.sqlite'),origin,secure:production,development:!production,
+    ownerLogin:(process.env.RELAY_OWNER_LOGIN||'').toLowerCase(),ownerPassword:process.env.RELAY_OWNER_PASSWORD,ownerName:process.env.RELAY_OWNER_NAME,
+    demo:process.env.RELAY_DEMO==='true',demoPassword:process.env.RELAY_DEMO_PASSWORD
+  });
+  server.listen(port,'0.0.0.0',()=>console.log('Relay Dispatch is listening on port '+port));
+}

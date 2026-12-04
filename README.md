@@ -1,19 +1,33 @@
-# Carlogisticsapp
+# Relay Dispatch
 
-Relay Dispatch is a vehicle delivery demo with fictional jobs. Download and open `index.html` in a browser. Choose **Fill office login** or **Fill driver login**, then **Sign in**.
+A server-backed web app for driveaway vehicle deliveries. Office staff work from a dispatch overview, vehicle register, driver board and shared support inbox. Drivers update the job, submit handover photos and ask the office for help. The company owner controls staff access and pickup exceptions.
+
+## Run locally
+
+1. Install Node.js 24 or newer. There are no npm dependencies.
+2. Copy `.env.example` to `.env`. Set a unique owner username and password. In the demo, set a different password for the sample accounts. Both passwords must be at least 12 characters.
+3. Run `node --env-file=.env server/index.js` and open `http://localhost:8080`.
+4. Run `npm test` to exercise the server routes and pickup rules.
+
+The server creates its SQLite workspace on first boot. Demo accounts are `office` (Morgan Ellis), `driver` (Jamie Cole) and `taylor` (Taylor Reed). Each uses the configured demo password. Share the owner credentials only with the owner. Passwords, sessions, photos and live records are held by the service. Keep the database directory and secrets out of Git. Changing bootstrap variables after deployment leaves existing accounts as they were.
+
+## Deploy from GitHub
+
+The repository includes a Dockerfile and a Render Blueprint for one service with a persistent disk in Frankfurt. The Blueprint uses a paid instance and disk. Create a Blueprint in the host's dashboard, select this private repository, and enter the owner and separate demo secrets there. The service publishes an HTTPS address and reports readiness at `/health`. Share that address and a regular demo login with your reviewer. The login is enforced by the server.
+
+The same container can run on another Node/Docker host with a persistent writable volume at `/app/data` and an HTTPS reverse proxy. Set `RELAY_PUBLIC_ORIGIN` to the exact public origin on other hosts or when using a custom domain. Render supplies its default HTTPS URL. Keep `NODE_ENV=production` for HTTPS cookies. The configured disk belongs to a single instance and a redeploy can briefly interrupt that instance.
 
 ## Client walkthrough
 
-1. In the office overview, choose **New job**. Enter a fictional vehicle and route, choose Jamie Cole, and save. Open the new job if you want to edit its deadline or assignment.
-2. Sign out, then use the driver login in the same browser. Open the job and select **Start collection**, **Mark collected** and **Start delivery** in turn. Enter a location and save each status. Attach a sample handover photo if you have one.
-3. Use **Parked check-in** to report a town, city or village. Choose **Delayed** and flag it to the office to demonstrate the attention queue. Open **Job support** to send a message or request office help.
-4. Back on the office login, find the job on the **Driver board**. It lists open jobs by delivery deadline, with the last reported place, status and time. Review the flagged issue, download the photo and reply to the driver from **Support**.
-5. Return to the driver login and mark the job delivered. The job leaves the driver board and remains in the delivery schedule.
+1. In an office browser session, create or open a movement and review its client and contact details under **Vehicles**. Switch to **Support**, then choose **Go available**.
+2. In a separate browser profile or device, sign in as `driver`. Open an assigned job. From **Job support**, request office help. Check the office unread badge and reply from the shared inbox. The driver's unread badge updates in the other session.
+3. Start collection on the sample Ford Focus and enter a place name. Choose **Simulate arrival** followed by **Simulate departure** before confirming collection or attaching a photo. Both roles see what is missing. Confirm collection and add a photo to clear the completed warning.
+4. Sign in separately as the owner. Under **Staff**, check recent activity and presence. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
+5. Complete delivery from the driver account. The office can download handover photos and see the completed move in the vehicle history.
 
-The demo saves changes in browser storage. Keep the walkthrough on the same browser and file or site URL. If serving the demo at one URL, two tabs on the same browser profile can show the office and driver views together. Locations come from driver updates and check-ins. The assistant uses scripted replies. Use fictional details, sample photos and disposable demo passwords.
+## Pilot scope
 
-## Publishing
-
-A private repository does not make its GitHub Pages site private. If public distribution of this fictional-data demo is approved, enable **Settings → Pages → Deploy from a branch** and select **main / (root)** on a supported GitHub plan.
-
-Before a staff pilot, deploy server-side authentication, job-level access checks, private photo storage and a shared backend.
+- Message and job changes sync across active browsers. In-app unread alerts work without browser permissions. Optional desktop alerts require permission and a supported secure browser while Relay is open. The quick-help button returns guidance from the job and does not send data to an external AI service.
+- Presence indicates recent app interaction. An inactive or hidden tab times out after five minutes, and a normal tab close can mark it inactive sooner. The owner activity feed records sign-ins and dispatch actions.
+- Real collection-site checks use browser location while the driver has Relay open. Each job needs site coordinates and a radius. The server checks the boundary and stores the warning and evidence status. Background tracking and mobile push while the web app is closed require a mobile integration.
+- This build is for the client pilot with fictional details. Before onboarding live staff, agree what activity and location data the business needs, set a retention policy, configure backup and recovery, and validate the chosen devices on actual collections.

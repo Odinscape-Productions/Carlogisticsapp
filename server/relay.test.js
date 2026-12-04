@@ -1,0 +1,94 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { makeRelay } from './index.js';
+
+test('shared workspace, owner privileges, pickup exceptions and photo permissions',async t=>{
+  const origin='https://relay.test';
+  const demoPassword='example-demo-password';
+  const ownerPassword='separate-owner-password';
+  const {server,close}=makeRelay({dbPath:':memory:',origin,secure:true,ownerLogin:'owner',ownerPassword,demo:true,demoPassword});
+  t.after(close);
+  const handler=server.listeners('request')[0];
+  async function request(path,body,cookie='',overrideOrigin=origin){
+    const headers={};
+    const result={status:0,headers,body:null};
+    const res={
+      headersSent:false,
+      setHeader(name,value){headers[name.toLowerCase()]=value},
+      writeHead(status,newHeaders){result.status=status;this.headersSent=true;for(const [key,value] of Object.entries(newHeaders))this.setHeader(key,value)},
+      end(value){result.body=headers['content-type']?.startsWith('application/json')?JSON.parse(value):value}
+    };
+    const req=Readable.from(body===undefined?[]:[Buffer.from(JSON.stringify(body))]);
+    Object.assign(req,{method:body===undefined?'GET':'POST',url:path,socket:{remoteAddress:'test'},headers:{cookie,origin:overrideOrigin,'content-type':'application/json'}});
+    await handler(req,res);
+    return result;
+  }
+  const state=cookie=>request('/api/state',undefined,cookie);
+  const action=(cookie,action,details)=>request('/api/action',{action,...details},cookie);
+  async function login(login,password){
+    const result=await request('/api/login',{login,password});
+    assert.equal(result.status,200);
+    assert.match(result.headers['set-cookie'],/HttpOnly.*SameSite=Strict.*Secure/);
+    return result.headers['set-cookie'].split(';')[0];
+  }
+
+  assert.equal((await request('/')).status,200);
+  assert.equal((await request('/app.js')).status,200);
+  assert.equal((await state('')).status,401);
+  assert.equal((await request('/api/login',{login:'owner',password:ownerPassword},'','https://unrelated.test')).status,403);
+  assert.equal((await request('/api/login',{login:'owner',password:demoPassword})).status,401);
+  const owner=await login('owner',ownerPassword),office=await login('office',demoPassword);
+  const driver=await login('driver',demoPassword),otherDriver=await login('taylor',demoPassword);
+
+  await action(office,'presence',{tab:'office-tab-123'});
+  await action(office,'availability',{available:true});
+  assert.equal((await state(driver)).body.online,true);
+  assert.equal((await state(owner)).body.people.find(person=>person.id==='office').activeNow,true);
+  await action(office,'presence',{tab:'office-tab-123',closed:true});
+  assert.equal((await state(owner)).body.people.find(person=>person.id==='office').activeNow,false);
+  assert.ok((await state(driver)).body.jobs.every(job=>job.driver==='jamie'));
+  assert.doesNotMatch(JSON.stringify((await state(owner)).body),/passwordHash|example-demo-password|separate-owner-password/);
+
+  const id='RL-1045';
+  assert.equal((await action(office,'job',{car:'Test car',plate:'DEMO 050',from:'York',to:'Leeds',client:'Example dealer',pick:'10:00',due:'12:00',driver:'jamie'})).status,200);
+  assert.match(JSON.stringify((await state(driver)).body.jobs),/DEMO 050/);
+  assert.equal((await action(driver,'job',{car:'Unauthorised'})).status,403);
+  assert.equal((await action(otherDriver,'step',{id,from:0,location:'Barnsley'})).status,404);
+  assert.equal((await action(driver,'step',{id,from:0,location:'Barnsley'})).status,200);
+  assert.equal((await action(driver,'step',{id,from:0,location:'Barnsley'})).status,409);
+  assert.equal((await action(driver,'send',{id,message:'Can you check the collection details?'})).status,200);
+  const queued=(await state(office)).body.threads[id];
+  assert.equal(queued.status,'open');
+  assert.equal(queued.messages[0].side,'driver');
+  assert.equal((await action(office,'claim',{id})).status,200);
+  assert.equal((await action(office,'send',{id,message:'Please use the side entrance.'})).status,200);
+  const reply=(await state(driver)).body.threads[id].messages.at(-1);
+  assert.equal(reply.side,'office');
+  assert.equal((await action(driver,'read',{id,through:reply.id})).status,200);
+  assert.equal((await state(driver)).body.read[id],reply.id);
+
+  for(const mode of ['arrive','leave'])assert.equal((await action(driver,'site',{id,mode})).status,200);
+  assert.match((await state(office)).body.jobs.find(job=>job.id===id).warning.text,/confirmation and collection photo/);
+  assert.equal((await action(office,'override',{id,scope:'job',mute:true,reason:'Test',hours:1})).status,403);
+  assert.equal((await action(owner,'override',{id,scope:'job',confirmation:true,photo:true,reason:'Client exception',hours:2})).status,200);
+  assert.deepEqual((await state(driver)).body.jobs.find(job=>job.id===id).outstanding,[]);
+  assert.equal((await action(owner,'override',{id,scope:'job',clear:true})).status,200);
+
+  assert.equal((await action(driver,'step',{id,from:1,location:'Barnsley'})).status,200);
+  const sample='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X/n8AAAAASUVORK5CYII=';
+  assert.equal((await action(driver,'photo',{id,stage:'Collection',data:sample})).status,200);
+  const fetched=(await state(office)).body.jobs.find(job=>job.id===id);
+  assert.equal(fetched.warning,undefined);
+  assert.equal(fetched.issue,'');
+  const photo='/api/photo/'+fetched.photos[0].id;
+  assert.equal((await request(photo,undefined,office)).status,200);
+  assert.equal((await request(photo,undefined,otherDriver)).status,404);
+  assert.equal((await request(photo)).status,401);
+
+  const staff={id:'jamie',name:'Jamie Cole',role:'driver',login:'driver',active:false};
+  assert.equal((await action(office,'staff',staff)).status,403);
+  assert.equal((await action(owner,'staff',staff)).status,200);
+  assert.equal((await state(driver)).status,401);
+  assert.ok((await state(owner)).body.audit.some(item=>item.event==='Disabled staff access'));
+});
