@@ -1,6 +1,7 @@
 // This adapter is bundled only into the GitHub Pages walkthrough.
 {
   const storage='relay-walkthrough-v4';
+  const liveSites=new Map();
   let actorId='';
   function fixture(){
     const users=[
@@ -14,7 +15,7 @@
       {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',issue:'Collection contact has asked for a callback.'},
       {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager'},
       {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
-    ].map(job=>({...job,photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),site:{lat:53.55,lon:-1.49,radius:150},collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
+    ].map(job=>({...job,photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
     return {
       demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
       read:{},audit:[],nextMessage:2,nextJob:1046,presence:{}
@@ -22,11 +23,20 @@
   }
   let inMemory=fixture();
   function open(){
-    try{return JSON.parse(localStorage.getItem(storage))||structuredClone(inMemory)}catch{return structuredClone(inMemory)}
+    let state;
+    try{state=JSON.parse(localStorage.getItem(storage))||structuredClone(inMemory)}catch{state=structuredClone(inMemory)}
+    for(const job of state.jobs){
+      const active=liveSites.get(job.id);
+      delete job.site;
+      if(active?.revision===(job.collectionRevision||0))job.site=active.site;
+      else liveSites.delete(job.id);
+    }
+    return state;
   }
   function persist(state){
-    inMemory=structuredClone(state);
-    try{localStorage.setItem(storage,JSON.stringify(state))}
+    const saved={...state,jobs:state.jobs.map(({site,...job})=>job)};
+    inMemory=structuredClone(saved);
+    try{localStorage.setItem(storage,JSON.stringify(saved))}
     catch(error){
       if(error.name==='QuotaExceededError')throw new Error('Preview storage is full. Try a smaller sample photo.');
     }
@@ -36,11 +46,11 @@
     if(path==='/api/login'){
       const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
       requireThat(actor,'Choose one of the preview accounts.',401);
-      actorId=actor.id;logEvent(workspace,actor,'Signed in');persist(workspace);return {ok:true};
+      liveSites.clear();actorId=actor.id;logEvent(workspace,actor,'Signed in');persist(workspace);return {ok:true};
     }
     if(path==='/api/logout'){
       if(current){logEvent(workspace,current,'Signed out');delete workspace.presence[current.id];persist(workspace)}
-      actorId='';return {ok:true};
+      liveSites.clear();actorId='';return {ok:true};
     }
     requireThat(current,'Please sign in.',401);
     if(path==='/api/state'){
@@ -71,7 +81,13 @@
       if(target)Object.assign(target,fields);
       else workspace.users.push({id:crypto.randomUUID(),...fields});
       logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name);
-    }else applyAction(workspace,current,input);
+    }else{
+      applyAction(workspace,current,input);
+      if(input.action==='site'&&input.mode==='anchor'){
+        const job=allowedJob(workspace,current,input.id);
+        if(job.site)liveSites.set(job.id,{site:job.site,revision:job.collectionRevision||0});
+      }
+    }
     persist(workspace);return {ok:true};
   };
   window.addEventListener('pagehide',()=>{
@@ -82,3 +98,4 @@
     }
   });
 }
+

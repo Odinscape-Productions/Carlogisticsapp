@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
+const previewSource='{\n'+domain+'\n'+read('../preview/adapter.js')+'\n}\n'+read('../public/app.js');
+const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
+
+function browser(storage,{notification='default',locationDenied=false}={}){
+  const notices=[],root={innerHTML:'',querySelector:()=>null,addEventListener(){}};
+  const modal={open:false,innerHTML:'',showModal(){this.open=true},close(){this.open=false}};
+  const toast={textContent:''};
+  const permission={state:'prompt',addEventListener(){}};
+  let notificationRequests=0,locationRequests=0,watches=0;
+  const registration={showNotification:async(title,options)=>notices.push({title,...options})};
+  const client=runInNewContext(previewSource+
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById});',{
+    document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
+    window:{addEventListener(){}},navigator:{
+      onLine:true,
+      permissions:{query:async()=>permission},
+      serviceWorker:{register:async()=>registration,ready:Promise.resolve(registration),addEventListener(){}},
+      geolocation:{
+        getCurrentPosition(success,fail){locationRequests++;if(locationDenied)fail({code:1});else {permission.state='granted';success({coords})}},
+        watchPosition(){watches++;return 1},
+        clearWatch(){}
+      }
+    },
+    Notification:{permission:notification,async requestPermission(){notificationRequests++;return this.permission='granted'}},
+    isSecureContext:true,location:{href:'https://example.test/relay/',search:'',protocol:'https:'},
+    URL,URLSearchParams,crypto:{randomUUID},matchMedia:()=>({matches:false}),
+    structuredClone,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
+    setInterval(){},setTimeout(){},clearTimeout(){}
+  });
+  return {
+    client,notices,toast,
+    stats:()=>({notificationRequests,locationRequests,watches}),
+    async signIn(login){
+      await client.refresh(true);
+      await client.api('/api/login',{login,password:'relay-preview'});
+      await client.refresh(true);
+    }
+  };
+}
+
+test('preview asks for permissions, shows local update alerts and keeps GPS coordinates out of browser storage',async()=>{
+  const storage=new Map(),driver=browser(storage),office=browser(storage);
+  await driver.signIn('driver');
+  assert.match(driver.client.permissionSetup(),/Allow notifications/);
+  assert.match(driver.client.permissionSetup(),/Allow location/);
+  assert.deepEqual(driver.stats(),{notificationRequests:0,locationRequests:0,watches:0});
+  await driver.client.enableNotifications();
+  assert.equal(driver.stats().notificationRequests,1);
+  assert.equal(driver.notices[0].data.screen,'device');
+  assert.match(driver.client.devicePage(),/On while Relay is open/);
+  await driver.client.requestLocation();
+  assert.equal(driver.stats().locationRequests,1);
+  assert.match(driver.client.devicePage(),/Allowed/);
+  assert.equal(driver.stats().watches,0);
+  assert.doesNotMatch(storage.get('relay-walkthrough-v4'),/53\.4412/);
+
+  await office.signIn('office');
+  const job=office.client.jobById('RL-1045');
+  await office.client.api('/api/action',{...job,action:'job',due:'17:00'});
+  await driver.client.refresh(true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(driver.notices.at(-1).data.screen,'updates');
+  assert.doesNotMatch(driver.notices.at(-1).body,/Ford Focus|17:00|Doncaster/);
+  await driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley'});
+  await driver.client.refresh(true);
+  await driver.client.toggleGPS(driver.client.jobById(job.id));
+  assert.equal(driver.stats().watches,1);
+  assert.equal(driver.client.jobById(job.id).siteConfigured,true);
+  assert.doesNotMatch(storage.get('relay-walkthrough-v4'),/53\.4412|1\.6283/);
+
+  await driver.client.disableNotifications();
+  const previous=driver.notices.length;
+  await office.client.api('/api/action',{...job,action:'job',due:'18:00'});
+  await driver.client.refresh(true);
+  assert.equal(driver.notices.length,previous);
+});
+
+test('blocked permissions show settings guidance and avoid repeated prompts',async()=>{
+  const driver=browser(new Map(),{notification:'denied',locationDenied:true});
+  await driver.signIn('driver');
+  await driver.client.enableNotifications();
+  assert.equal(driver.stats().notificationRequests,0);
+  assert.match(driver.toast.textContent,/browser settings/);
+  await driver.client.requestLocation();
+  assert.match(driver.toast.textContent,/Location is blocked/);
+  assert.match(driver.client.devicePage(),/Allow location in this site/);
+});

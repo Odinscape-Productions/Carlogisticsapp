@@ -12,6 +12,8 @@ const greeting=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',mon
 const tab=crypto.randomUUID();
 let data=null,page='overview',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
 let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
+const volatilePreferences=new Map();
+let locationPermission='prompt',locationStatus=null,permissionSetupDismissed=devicePreference('setup-dismissed')==='yes';
 let attentionFilter='open';
 const initialScreen=new URLSearchParams(location.search).get('screen');
 const seen=new Set(),seenJobUpdates=new Set();
@@ -32,6 +34,28 @@ const status=job=>pill(stages[job.step],['','blue','blue','blue','green'][job.st
 const panel=(title,action,body,classes='')=>'<section class="panel '+classes+'"><div class="panelhead"><h2>'+esc(title)+'</h2>'+action+'</div>'+body+'</section>';
 const intro=(title,copy,action='')=>'<header class="intro"><div><div class="label">'+esc(greeting)+'</div><h1>'+esc(title)+'</h1><p class="muted">'+esc(copy)+'</p></div>'+action+'</header>';
 
+function devicePreference(key,value){
+  try{
+    if(value===undefined)return volatilePreferences.get(key)??localStorage.getItem('relay-device-'+key);
+    volatilePreferences.set(key,value);
+    localStorage.setItem('relay-device-'+key,value);
+  }catch{return volatilePreferences.get(key)}
+}
+const canNotify=()=>isSecureContext&&typeof Notification!=='undefined'&&'serviceWorker' in navigator;
+const canLocate=()=>isSecureContext&&Boolean(navigator.geolocation);
+const localAlerts=()=>canNotify()&&Notification.permission==='granted'&&devicePreference('alerts')==='on';
+async function showDeviceAlert(body,screen,tag){
+  const worker=await serviceWorker();
+  if(!worker)throw new Error('Open Relay over HTTPS in a supported browser to use device alerts.');
+  const registration=await navigator.serviceWorker.ready;
+  await registration.showNotification('Relay Dispatch',{
+    body,tag,icon:new URL(globalThis.relayPreview?'public/relay-192.png':'/relay-192.png',location.href).href,
+    data:{screen}
+  });
+}
+function notifyDevice(body,screen,tag){
+  if(!pushActive&&localAlerts())showDeviceAlert(body,screen,tag).catch(()=>{});
+}
 async function api(path,input){
   if(typeof globalThis.relayPreview==='function')return globalThis.relayPreview(path,input);
   const response=await fetch(path,input===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
@@ -63,9 +87,7 @@ const unread=()=>data.jobs.reduce((total,job)=>total+incoming(job).length,0);
 function announce(count){
   const message=count+' new support '+(count===1?'message':'messages');
   notify(message);
-  if(!pushActive&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
-    try{const alert=new Notification('Relay Dispatch',{body:message,tag:'relay-support'});alert.onclick=()=>{window.focus();setPage('support')}}catch{}
-  }
+  notifyDevice('A new support message is ready to read.','support','relay-support');
 }
 function showLogin(error=''){
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();conversation='';pushActive=false;signedInGeneration++;stopGPS();
@@ -78,7 +100,7 @@ function render(){
   const allowed=inOffice()?['overview','attention','jobs','vehicles','board','support','team','device']:['jobs','updates','support','device'];
   if(!allowed.includes(page))page=allowed[0];
   const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':id==='updates'?'<span class="nav-count" data-job-unread hidden></span>':'')+'</button>').join('');
-  root.innerHTML='<div class="app '+(inOffice()?'office-app':'driver-app')+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="job-update-banner" class="alert-banner" role="status"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+  root.innerHTML='<div class="app '+(inOffice()?'office-app':'driver-app')+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong>'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="job-update-banner" class="alert-banner" role="status"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   updateCues();
 }
 function officeIndicator(){return pill(data.online?'Office available':'Office offline',data.online?'green':'')}
@@ -101,6 +123,18 @@ function updateCues(){
   if(officeStatus&&officeStatus.innerHTML!==officeIndicator())officeStatus.innerHTML=officeIndicator();
   const connection=root.querySelector('#connection-banner');
   if(connection)connection.textContent=networkOnline?'':'Connection lost. Reconnect before sending messages or saving a job update.';
+  const setup=root.querySelector('#device-setup');
+  const controls=permissionSetup();
+  if(setup&&setup.innerHTML!==controls)setup.innerHTML=controls;
+}
+function permissionSetup(){
+  if(page==='device'||permissionSetupDismissed)return '';
+  const alerts=canNotify()&&!localAlerts()&&!pushActive&&Notification.permission==='default';
+  const location=!inOffice()&&canLocate()&&locationPermission==='prompt';
+  if(!alerts&&!location)return '';
+  return '<div class="callout"><strong>Set up this device</strong><div class="actions">'+
+    (alerts?button('Allow notifications','notifications'):'')+(location?button('Allow location','location-permission'):'')+
+    button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
 function pageContent(){return ({overview,attention:attentionPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,device:devicePage}[page])()}
 function setPage(id){
@@ -225,11 +259,18 @@ function teamPage(){
 }
 function devicePage(){
   const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-  const canPush=data.pushKey&&'serviceWorker' in navigator&&'PushManager' in window;
+  const enabled=pushActive||localAlerts(),blocked=canNotify()&&Notification.permission==='denied';
+  const alertStatus=pushActive?'Push enabled':enabled?'On while Relay is open':blocked?'Blocked':'In-app alerts on';
+  const alertControls=canNotify()&&!blocked?(enabled?button('Send test alert','test-notifications')+
+    (data.pushKey&&!pushActive?button('Enable background alerts','notifications'):'')+
+    button('Turn off device alerts','disable-notifications','','link'):button('Allow notifications','notifications','','primary')):'';
+  const alertHelp=blocked?'Open this site’s browser settings, allow notifications, then return to Relay.':!canNotify()?'Open Relay in a supported browser. On iPhone or iPad, add Relay to the Home Screen first.':data.previewOnly?'This preview can show a device alert while it is open.':'Enable device alerts for changes to jobs and support replies. Push alerts require a supported browser.';
+  const locationLabel=gpsJob?'Monitoring':!canLocate()?'Unavailable':locationPermission==='granted'?'Allowed':locationPermission==='denied'?'Blocked':'Permission needed';
+  const locationHelp=locationPermission==='denied'?'Allow location in this site’s browser settings and make sure your device’s Location Services are on.':'Check permission here. At the collection address, start monitoring from the job while parked.';
   return intro('Device settings','Set up Relay on this device.')+'<div class="split">'+
-    panel('Notifications',pill(pushActive?'Enabled':'In-app alerts on',pushActive?'green':''),'<div class="panelbody setting-copy"><p>Get a device alert for job changes, support replies and missed pickup steps. Message contents stay in Relay.</p>'+(canPush?button(pushActive?'Turn off device alerts':'Enable device alerts',pushActive?'disable-notifications':'notifications','','primary'):'<p class="muted">Device alerts require the hosted app and a browser with push support.</p>')+'</div>')+
+    panel('Notifications',pill(alertStatus,enabled?'green':''),'<div class="panelbody setting-copy"><p>'+esc(alertHelp)+'</p><div class="actions">'+alertControls+'</div></div>')+
     panel('Install Relay',installed?pill('Installed','green'):'','<div class="panelbody setting-copy"><p>'+esc(installed?'Relay is already open as an installed app.':'On Android, open Relay in Chrome. Choose Install app or Add to Home screen from the browser menu.')+'</p>'+(!installed&&installEvent?button('Install Relay','install','','primary'):'')+'</div>')+
-    (!inOffice()?panel('Collection location',gpsJob?pill('Monitoring on','green'):pill('Off'),'<div class="panelbody setting-copy"><p>Start monitoring on the job when you are parked at the collection address. Relay checks for departure while it can receive location updates.</p>'+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div>'):'')+'</div>';
+    (!inOffice()?panel('Collection location',pill(locationLabel,gpsJob||locationPermission==='granted'?'green':''),'<div class="panelbody setting-copy"><p>'+esc(locationHelp)+'</p><div class="actions">'+(canLocate()?button(locationPermission==='granted'?'Check location':'Allow location','location-permission','','primary'):'')+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div></div>'):'')+'</div>';
 }
 let returnFocus=null;
 function show(kind,id,title,body){
@@ -255,7 +296,7 @@ function jobDetail(job){
   const activelyDriving=!inOffice()&&job.step<4;
   const pickup=job.step<4?'<h3>Pickup checklist</h3><ul class="collection-list">'+[['collection confirmation','Confirm collection'],['collection photo','Attach a collection photo']].map(([item,label])=>'<li>'+pill(missing.has(item)?'Needed':'Complete or waived',missing.has(item)?'amber':'green')+'<span>'+label+'</span></li>').join('')+'</ul>':'';
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
-  const gps=activelyDriving&&job.step>0&&job.step<3?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(!data.previewOnly?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>'+(data.previewOnly?'Try an arrival and departure using sample locations.':'Start monitoring at the collection address while parked. Keep Relay open for departure warnings.')+'</small>':'';
+  const gps=activelyDriving&&job.step>0&&job.step<3?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(canLocate()?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo&&gpsJob!==job.id?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>Start monitoring at the collection address while parked. Keep Relay open for departure warnings.</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
   const actions=inOffice()?button('Edit job','edit',job.id,'primary')+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
   const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
@@ -306,16 +347,19 @@ function checkIn(job){
 }
 async function serviceWorker(){
   if(!('serviceWorker' in navigator)||!isSecureContext||location.protocol==='file:')return null;
-  return pushRegistration??=navigator.serviceWorker.register(globalThis.relayPreview?'preview-sw.js':'/sw.js');
+  return pushRegistration??=navigator.serviceWorker.register(globalThis.relayPreview?'preview-sw.js':'/sw.js').catch(error=>{
+    pushRegistration=null;
+    throw error;
+  });
 }
 function subscriptionKey(value){
   const base=value.replace(/-/g,'+').replace(/_/g,'/');
   return Uint8Array.from(atob(base.padEnd(Math.ceil(base.length/4)*4,'=')),character=>character.charCodeAt(0));
 }
 async function restoreNotifications(generation){
-  if(!data?.pushKey||typeof Notification==='undefined'||Notification.permission!=='granted')return;
+  if(!data?.pushKey||!canNotify()||Notification.permission!=='granted'||devicePreference('alerts')==='off')return;
   try{
-    const registration=await serviceWorker(),existing=await registration?.pushManager.getSubscription();
+    const registration=await serviceWorker(),existing=await registration?.pushManager?.getSubscription();
     if(!existing||generation!==signedInGeneration||!data)return;
     await api('/api/action',{action:'push-subscribe',subscription:existing.toJSON()});
     if(generation!==signedInGeneration||!data)return;
@@ -325,24 +369,75 @@ async function restoreNotifications(generation){
 }
 async function enableNotifications(){
   try{
-    if(!data?.pushKey||typeof Notification==='undefined'||!isSecureContext||!('PushManager' in window))throw new Error('Device notifications are unavailable in this browser.');
-    const permission=await Notification.requestPermission();
-    if(permission!=='granted')throw new Error('Allow notifications in your browser settings to receive device alerts.');
-    await serviceWorker();
-    const registration=await navigator.serviceWorker.ready;
-    let subscription=await registration.pushManager.getSubscription();
-    if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:subscriptionKey(data.pushKey)});
-    await api('/api/action',{action:'push-subscribe',subscription:subscription.toJSON()});
-    pushActive=true;render();notify('Device notifications enabled.');
+    if(!canNotify())throw new Error('Open Relay in a supported browser to allow notifications.');
+    const generation=signedInGeneration;
+    const permission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission;
+    if(generation!==signedInGeneration||!data)return;
+    if(permission!=='granted')throw new Error(permission==='denied'?'Allow notifications in this site’s browser settings.':'Notifications were skipped.');
+    await showDeviceAlert('This device can show Relay notifications.','device','relay-test');
+    if(generation!==signedInGeneration||!data)return;
+    devicePreference('alerts','on');
+    if(data.pushKey){
+      try{
+        const registration=await navigator.serviceWorker.ready;
+        let subscription=await registration.pushManager?.getSubscription();
+        if(!registration.pushManager)throw new Error('Push is unavailable');
+        if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:subscriptionKey(data.pushKey)});
+        if(generation!==signedInGeneration||!data)return;
+        await api('/api/action',{action:'push-subscribe',subscription:subscription.toJSON()});
+        if(generation===signedInGeneration&&data)pushActive=true;
+      }catch{
+        if(generation===signedInGeneration&&data)notify('Device alerts work while Relay is open. Background push could not connect.');
+        updatePermissionView();
+        return;
+      }
+    }
+    if(generation===signedInGeneration&&data)notify(pushActive?'Device notifications enabled.':'Device notifications enabled while Relay is open.');
   }catch(error){notify(error.message+' In-app alerts remain on.')}
+  updatePermissionView();
 }
 async function disableNotifications(){
-  const registration=await serviceWorker(),subscription=await registration?.pushManager.getSubscription();
+  const registration=await serviceWorker(),subscription=await registration?.pushManager?.getSubscription();
   if(subscription){
-    await api('/api/action',{action:'push-unsubscribe',endpoint:subscription.endpoint});
+    if(data?.pushKey)await api('/api/action',{action:'push-unsubscribe',endpoint:subscription.endpoint});
     await subscription.unsubscribe();
   }
-  pushActive=false;render();notify('Device notifications off.');
+  devicePreference('alerts','off');pushActive=false;updatePermissionView();notify('Device notifications off.');
+}
+function updatePermissionView(){
+  if(!data)return;
+  if(page==='device')render();
+  else updateCues();
+}
+function locationFailure(error){
+  if(error.code===1){
+    locationPermission='denied';
+    return 'Location is blocked. Allow it in this site’s browser settings and turn on your device’s Location Services.';
+  }
+  if(error.code===3)return 'The phone could not find your location in time. Try again with a clearer view of the sky.';
+  return error.message||'Your device could not find its location. Check that Location Services are on.';
+}
+async function refreshLocationPermission(){
+  if(!canLocate()||!navigator.permissions||locationStatus)return;
+  try{
+    locationStatus=await navigator.permissions.query({name:'geolocation'});
+    const sync=()=>{
+      locationPermission=locationStatus.state;
+      if(locationPermission==='denied'&&gpsJob){stopGPS();notify('Location permission was removed. Collection monitoring stopped.')}
+      updatePermissionView();
+    };
+    locationStatus.addEventListener('change',sync);
+    sync();
+  }catch{}
+}
+async function requestLocation(){
+  if(!canLocate()){notify('Open Relay over HTTPS in a browser with location support.');return}
+  try{
+    await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{maximumAge:0,timeout:15000}));
+    locationPermission='granted';
+    notify('Location allowed. Start monitoring from your collection job when parked.');
+  }catch(error){notify(locationFailure(error))}
+  updatePermissionView();
 }
 async function installRelay(){
   if(!installEvent){notify('In Chrome on Android, open the menu and choose Install app or Add to Home screen.');return}
@@ -366,19 +461,21 @@ async function toggleGPS(job){
   const locationFields=coords=>({id:job.id,siteRevision:revision,lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy});
   const fail=error=>{
     if(gpsJob!==job.id||gpsGeneration!==generation)return;
-    stopGPS();notify(error.message||'Collection monitoring could not read your location.');
+    stopGPS();notify(locationFailure(error));
     if(modalKind==='detail'&&modalId===job.id)jobDetail(jobById(job.id)||job);
   };
   if(!job.siteConfigured){
     try{
       const {coords}=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,options));
       if(gpsJob!==job.id||gpsGeneration!==generation||gpsRevision!==revision)return;
+      locationPermission='granted';
       await act('site',{...locationFields(coords),mode:'anchor'});
     }catch(error){fail(error);return}
   }
   if(gpsJob!==job.id||gpsGeneration!==generation||gpsRevision!==revision)return;
   gpsWatch=navigator.geolocation.watchPosition(({coords})=>{
     if(document.hidden||gpsJob!==job.id||gpsGeneration!==generation||gpsRevision!==revision||Date.now()-gpsLast<4000)return;
+    locationPermission='granted';
     gpsLast=Date.now();
     act('site',locationFields(coords)).catch(fail);
   },fail,options);
@@ -438,16 +535,20 @@ async function refresh(force=false){
     const newWarning=warning&&warning.at!==jobById(gpsJob)?.warning?.at;
     const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
     if(gpsJob&&(!watchJob||watchJob.step>=3||(watchJob.collectionRevision||0)!==gpsRevision))stopGPS();
-    if(initial){page=['jobs','support','updates'].includes(initialScreen)?initialScreen:snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
+    if(initial){page=['jobs','support','updates','device'].includes(initialScreen)?initialScreen:snapshot.user.role==='driver'?'jobs':'overview';firstSnapshot=false}
     data=snapshot;
     networkOnline=true;
     newMessages.forEach(message=>seen.add(message.id));
     newUpdates.forEach(update=>seenJobUpdates.add(update.id));
     if(!initial&&newMessages.length)announce(newMessages.length);
-    if(!initial&&newUpdates.length)notify('Job details changed. Check Updates when parked.');
+    if(!initial&&newUpdates.length){
+      notify('Job details changed. Check Updates when parked.');
+      notifyDevice('Your assigned jobs have changed. Check Relay when parked.','updates','relay-job-details');
+    }
     updateView(force||initial);
     if(newWarning){
       notify(warning.text+' Pull over safely before using Relay.');
+      notifyDevice('A collection checklist needs attention. Open Relay when it is safe.','jobs','relay-collection');
     }
     if(siteChanged&&modalKind==='detail'&&modalId===gpsJob&&!document.activeElement?.matches('input,select,textarea'))jobDetail(jobById(gpsJob));
     if(!initial&&modal.open&&newUpdates.some(update=>update.jobId===modalId)){
@@ -463,6 +564,7 @@ async function refresh(force=false){
     if(initial){
       touch(true);
       serviceWorker().catch(()=>{});
+      if(!inOffice())refreshLocationPermission();
       restoreNotifications(++signedInGeneration);
     }
     readSelected();
@@ -498,11 +600,21 @@ document.addEventListener('click',async event=>{
       case 'step':if(job&&job.step<4)step(job);break;
       case 'check':if(job)checkIn(job);break;
       case 'notifications':await enableNotifications();break;
+      case 'test-notifications':
+        await showDeviceAlert('This device can show Relay notifications.','device','relay-test');
+        notify('Test notification sent.');
+        break;
       case 'disable-notifications':await disableNotifications();break;
+      case 'location-permission':if(!inOffice())await requestLocation();break;
+      case 'dismiss-device-setup':permissionSetupDismissed=true;devicePreference('setup-dismissed','yes');updatePermissionView();break;
       case 'gps':if(id==='stop'){stopGPS();render()}else if(job)await toggleGPS(job);break;
       case 'read-job-update':await act('read-job-update',{updateId:Number(id)});break;
       case 'arrive':
-      case 'leave':if(job){await act('site',{id,mode:action});const updated=jobById(id);jobDetail(updated);notify(updated.warning?.text||(action==='arrive'?'Demo arrival recorded.':'Demo departure recorded.'));}break;
+      case 'leave':if(job){
+        await act('site',{id,mode:action});const updated=jobById(id);
+        jobDetail(updated);notify(updated.warning?.text||(action==='arrive'?'Demo arrival recorded.':'Demo departure recorded.'));
+        if(action==='leave'&&updated.warning?.at!==job.warning?.at)notifyDevice('A sample collection checklist needs attention.','jobs','relay-collection');
+      }break;
       case 'override-job':override('job',id);break;
       case 'override-driver':override('driver',id);break;
       case 'clear-override':{
@@ -579,7 +691,10 @@ for(const type of ['pointerdown','keydown','wheel'])document.addEventListener(ty
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&data){touch(true);refresh(true)}
 });
-window.addEventListener('focus',()=>{if(data){touch();refresh()}});
+window.addEventListener('focus',()=>{if(data){touch();updatePermissionView();refresh()}});
+window.addEventListener('storage',event=>{
+  if(event.key?.startsWith('relay-device-'))volatilePreferences.delete(event.key.slice('relay-device-'.length));
+});
 window.addEventListener('beforeinstallprompt',event=>{
   event.preventDefault();installEvent=event;
   if(data&&page==='device')render();
@@ -592,7 +707,7 @@ window.addEventListener('appinstalled',()=>{installEvent=null;if(data&&page==='d
 window.addEventListener('offline',()=>{networkOnline=false;if(data)updateCues()});
 window.addEventListener('online',()=>{if(data)refresh()});
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
-  if(data&&event.data?.type==='relay-navigate'&&['jobs','support','updates'].includes(event.data.screen))setPage(event.data.screen);
+  if(data&&event.data?.type==='relay-navigate'&&['jobs','support','updates','device'].includes(event.data.screen))setPage(event.data.screen);
 });
 window.addEventListener('pagehide',()=>{
   if(data)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'presence',tab,closed:true})}).catch(()=>{});
@@ -601,3 +716,4 @@ window.addEventListener('pagehide',()=>{
 setInterval(()=>{if(data)refresh()},3500);
 serviceWorker().catch(()=>{});
 refresh(true);
+

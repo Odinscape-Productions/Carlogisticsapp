@@ -1,4 +1,4 @@
-const previewCache='relay-pages-preview-v4';
+const previewCache='relay-pages-preview-permissions';
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(previewCache);
@@ -16,3 +16,18 @@ self.addEventListener('fetch',event=>{
     return await cache.match(new URL('./',self.registration.scope))||Response.error();
   }));
 });
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const target=new URL('./',self.registration.scope);
+  const screen=event.notification.data?.screen;
+  if(['jobs','support','updates','device'].includes(screen))target.searchParams.set('screen',screen);
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const existing=windows.find(client=>client.url.startsWith(self.registration.scope));
+    if(existing){
+      existing.postMessage({type:'relay-navigate',screen});
+      await existing.focus();
+    }else await self.clients.openWindow(target.href);
+  })());
+});
+
