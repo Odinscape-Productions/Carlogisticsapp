@@ -128,3 +128,28 @@ test('blocked permissions show settings guidance and avoid repeated prompts',asy
   assert.match(driver.toast.textContent,/Location is blocked/);
   assert.match(driver.client.devicePage(),/Allow location in this site/);
 });
+
+test('simulated driver failures alert the office and stay quiet for the owner until escalated',async()=>{
+  const storage=new Map(),driver=browser(storage),office=browser(storage),owner=browser(storage);
+  await driver.signIn('driver');
+  await office.signIn('office');
+  await owner.signIn('owner');
+  const id='RL-1045';
+  await driver.client.api('/api/action',{action:'clock-in'});
+  await driver.client.api('/api/action',{action:'step',id,from:0,location:'Barnsley'});
+  await driver.client.api('/api/action',{action:'site',id,mode:'arrive'});
+  await driver.client.api('/api/action',{action:'site',id,mode:'leave'});
+  await office.client.refresh(true);
+  await owner.client.refresh(true);
+  assert.match(office.toast.textContent,/new item needs review/);
+  assert.equal(owner.toast.textContent,'');
+  const review=(await office.client.api('/api/state')).reviews.find(item=>item.jobId===id);
+  assert.match(review.description,/Left collection site/);
+  await office.client.api('/api/action',{action:'escalate-review',id:review.id,note:'Review a client exception.'});
+  await owner.client.refresh(true);
+  assert.match(owner.toast.textContent,/Office escalated 1 item/);
+  await office.client.api('/api/action',{action:'resolve',id,revision:1,note:'Confirmed the handover with the driver.'});
+  const resolved=(await owner.client.api('/api/state')).reviews.find(item=>item.id===review.id);
+  assert.equal(resolved.resolved,true);
+  assert.equal(resolved.by,'Morgan Ellis');
+});
