@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, requireThat, STALE, text, viewFor } from './domain.js';
+import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, officeReviewRecipients, rememberOverdueReviews, requireThat, reviewClock, reviewItems, STALE, text, viewFor } from './domain.js';
 import { activityAccount, activityBatch, activityDay, activityFilters, activityPageSize, activityTypes, identifyActivity, staffRecords } from './activity.js';
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 
@@ -17,6 +17,8 @@ const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
 const jsonLimit=photoLimit*4/3+4096;
 const sessionCookie='relay_session';
+const reviewActions=new Set(['job','step','clock-out','site','check','report-incident','escalate','escalate-review','review-work-flag','undo-issue']);
+const deadlineActions=new Set(['job','step','escalate-review','review-work-flag']);
 const digest=value=>createHash('sha256').update(value).digest('hex');
 
 function hashPassword(password){
@@ -123,7 +125,8 @@ export function makeRelay(options){
     const devices=db.prepare('SELECT push_devices.endpoint,subscription FROM push_devices JOIN sessions USING(token) WHERE push_devices.actor=? AND sessions.expires>?');
     for(const actor of event.recipients){
       for(const device of devices.all(actor,Date.now())){
-        Promise.resolve().then(()=>pushSend(JSON.parse(device.subscription),{kind:event.kind},vapid)).catch(error=>{
+        const payload={kind:event.kind,...(event.count?{count:event.count}:{})};
+        Promise.resolve().then(()=>pushSend(JSON.parse(device.subscription),payload,vapid)).catch(error=>{
           if(error.statusCode===404||error.statusCode===410)db.prepare('DELETE FROM push_devices WHERE endpoint=?').run(device.endpoint);
           else console.error('Web push delivery failed:',error.statusCode||error.code||error.name);
         });
@@ -147,6 +150,16 @@ export function makeRelay(options){
     }catch(error){db.exec('ROLLBACK');throw error}
   }
   if(state().audit)update(()=>{});
+  function checkReviewClock(){
+    const now=Date.now();
+    try{
+      if(!reviewClock(state(),now).changed)return;
+      const {events}=update(workspace=>reviewClock(workspace,now));
+      events.forEach(dispatchPush);
+    }catch(error){console.error('Relay could not process scheduled reviews:',error.message)}
+  }
+  const reviewTimer=setInterval(checkReviewClock,15_000);
+  reviewTimer.unref();
 
   function queryActivity(workspace,query){
     const conditions=[],params=[];
@@ -327,9 +340,9 @@ export function makeRelay(options){
           else db.prepare('INSERT INTO presence VALUES(?,?,?,?,0) ON CONFLICT(token,tab) DO UPDATE SET updated=excluded.updated,closed=0').run(input.tab,token,actor.id,Date.now());
           response(res,200,{ok:true});return;
         }
-        const pushEvent=update(workspace=>{
+        const pushEvents=update(workspace=>{
           const actor=actorFor(workspace,token);
-          if(input.action==='staff'){staff(workspace,actor,input);return}
+          if(input.action==='staff'){staff(workspace,actor,input);return []}
           if(input.action==='photo'){
             const job=allowedJob(workspace,actor,input.id);
             requireThat(!office(actor),'Only the assigned driver can attach photos.',403);
@@ -341,22 +354,27 @@ export function makeRelay(options){
             job.photos.push({id,stage:input.stage,at,actorId:actor.id,extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
             clearCompletedWarning(workspace,job,actor,actor,at);
             logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id,at,{detail:{photoId:id}});
-            return;
+            return [];
           }
+          const now=Date.now(),events=[];
+          const previousReviews=reviewActions.has(input.action)?new Set(reviewItems(workspace,now,false).filter(item=>!item.resolved).map(item=>item.id)):null;
+          if(deadlineActions.has(input.action))rememberOverdueReviews(workspace,now);
           const affected=workspace.jobs.find(job=>job.id===input.id);
           const previousWarning=affected?.warning;
-          const jobUpdate=applyAction(workspace,actor,input);
-          if(jobUpdate)return jobUpdate;
-          if(input.action==='send'||input.action==='escalate'){
-            const recipients=office(actor)?[affected.driver]:workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id);
-            return {kind:'support',recipients};
+          const actionNotice=applyAction(workspace,actor,input,now);
+          const newReview=previousReviews&&reviewItems(workspace,now,false).some(item=>!item.resolved&&!previousReviews.has(item.id));
+          if(newReview)events.push({kind:'office-review',recipients:officeReviewRecipients(workspace)});
+          if(actionNotice)events.push(actionNotice);
+          if(input.action==='send'||(input.action==='escalate'&&!newReview)){
+            const recipients=office(actor)?[affected.driver]:officeReviewRecipients(workspace);
+            events.push({kind:'support',recipients});
           }
           if(input.action!=='undo-issue'&&affected?.warning&&affected.warning!==previousWarning){
-            const recipients=new Set([affected.driver,...workspace.users.filter(person=>person.active&&office(person)).map(person=>person.id)]);
-            return {kind:'pickup',recipients};
+            events.push({kind:'pickup',recipients:[affected.driver]});
           }
+          return events;
         });
-        response(res,200,{ok:true});dispatchPush(pushEvent);return;
+        response(res,200,{ok:true});pushEvents.forEach(dispatchPush);return;
       }
       response(res,404,{error:'Page unavailable.'});
     }catch(error){
@@ -365,7 +383,7 @@ export function makeRelay(options){
       else res.end();
     }
   };
-  return {server:createServer(listener),close:()=>db.close()};
+  return {server:createServer(listener),close:()=>{clearInterval(reviewTimer);db.close()}};
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
