@@ -43,14 +43,20 @@ In **Updates**, drivers can see what changed, including the previous and new add
 - Use **Shifts** to clock on and off. Drivers can share location while clocked on and stop sharing at any time. Relay requests a fix about every 25 seconds while the page is visible. Only office and owner accounts see the fleet. The map shows one recent fix per driver. It switches to **Last known** upon clock-off, stopping sharing or after 75 seconds without an update. The last fix expires from the map after 24 hours and is kept in server memory.
 - Drag to pan, pinch or use the wheel to zoom, or focus the map and use arrow keys and plus or minus. Select a driver in the list to see their status and focus their latest fix.
 - Relay records a route and estimated GPS mileage only while clocked on after **Mark collected** and before **Mark delivered**. A long GPS or shift gap starts a new segment so Relay does not count the gap as mileage. Office and owner can open **View delivery route** in a job record.
-- **Shifts → Work record exceptions** flags job steps logged off-shift, overdue scheduled collection or delivery records, active handovers left unconfirmed at clock-off, and incomplete mileage. Owners record a review outcome. Relay does not infer off-shift travel, calculate deductions or alter payroll.
+- **Shifts → Work record exceptions** flags job steps logged off-shift, overdue scheduled collection or delivery records, active handovers left unconfirmed at clock-off, and incomplete mileage. Office staff and the owner can record a review outcome. Relay does not infer off-shift travel, calculate deductions or alter payroll.
 - Use **Breakdown or stranded** to alert dispatch. A clocked-on driver can attach GPS or use a fresh shared fix. Drivers can also enter a road, junction or landmark. Check for confirmation that the report was sent. Office and owner see who needs help and can acknowledge and resolve the report. The driver sees the response. Location included in an incident stays with that report.
 - The public preview uses fictional positions and local reports. Use a Driver tab and an Office or Owner tab in the same browser to try the flow. The hosted build provides real cross-device location and push.
 - Map tiles are supplied by OpenStreetMap. The browser requests tiles for the viewed area. Driver and incident data are drawn locally over the tiles. Follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when hosting.
 
 ### Issues and resolution history
 
-**Need attention** has Open and Resolved views. Use **View history** to see the previous and new issue states, who made the change, and any notes. When resolving an issue, use **What was done?** to record the fix. The owner can undo the latest edit or resolution by choosing **Undo last change**. Undo restores the previous issue state and appears in the history alongside the original change. Newer changes, job status updates, check-ins and photos are protected from accidental overwrite.
+Use **View history** in **Need attention** to see previous and new issue states, who made the change, and any notes. When resolving an issue, use **What was done?** to record the fix. The owner can undo the latest edit or resolution by choosing **Undo last change**. Undo restores the previous issue state and appears in the history alongside the original change.
+
+### Dispatch review alerts
+
+- The live bar and **Need attention** show active, escalated and resolved job issues, driver incidents, missing work records and explicit support requests. The office bell shows all unresolved reviews. Office staff can record an outcome or choose **Escalate to owner** and explain the decision they need.
+- The owner's bell counts active escalations. Routine alerts go to office staff. While clocked on, the owner gets one summary per 30-minute shift interval with unresolved items. The public preview updates while Relay is open. Background device alerts require the hosted HTTPS app and notification permission.
+- On supported Android launchers, long-press the installed Relay icon and choose **Review queue** to open it directly. The live bar is displayed within Relay after sign-in.
 
 ### Staff activity and downloads
 
