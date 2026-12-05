@@ -3,7 +3,7 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],activity:['≡','Activity'],device:['⚙','Device']};
+const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],pay:['£','Pay'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],activity:['≡','Activity'],device:['⚙','Device']};
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
 const manage=()=>owner()||data?.user.role==='admin';
@@ -27,6 +27,8 @@ let locationPermission='prompt',locationStatus=null,permissionSetupDismissed=dev
 let attentionFilter='open';
 const activityTabs=[['','All activity'],['signed-in','Signed in'],['clocked-on','Clocked on'],['clocked-off','Clocked off'],['signed-out','Signed out'],['other','Other']];
 let activityFilter=new URLSearchParams(),activityCursors=[0],activityRecords=null,activityRequest=0,activityPending=null;
+let payStaff='',payFrom='',payTo='',payRecords=null,payRequest=0;
+const payCurrency=new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'});
 const initialScreen=new URLSearchParams(location.search).get('screen');
 const notificationScreens=['jobs','support','updates','device','live','attention'];
 const seen=new Set(),seenJobUpdates=new Set();
@@ -128,6 +130,7 @@ function showLogin(error=''){
   if(modal.open)closeModal(false);
   selectedDriver='';fleetTrip=null;
   activityFilter=new URLSearchParams();resetActivity();
+  payStaff='';payFrom='';payTo='';payRecords=null;payRequest++;
   const preview=typeof globalThis.relayPreview==='function';
   const examples=preview?'<div class="demo"><p>Sample accounts use fictional jobs shared in this browser.</p><div class="actions">'+button('Owner','preview-login','owner','primary')+button('Office','preview-login','office')+button('Driver','preview-login','driver')+'</div></div>':'';
   const loginForm=form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in');
@@ -136,7 +139,7 @@ function showLogin(error=''){
     '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
 function render(){
-  const allowed=inOffice()?['overview','attention','live','shifts','jobs','vehicles','board','support','team',...(owner()?['activity']:[]),'device']:['jobs','updates','shifts','support','device'];
+  const allowed=inOffice()?['overview','attention','live','shifts','pay','jobs','vehicles','board','support','team',...(owner()?['activity']:[]),'device']:['jobs','updates','shifts','pay','support','device'];
   if(!allowed.includes(page))page=allowed[0];
   const workspaceClass=inOffice()?'office-app':'driver-app';
   const view=root.querySelector('#page-content');
@@ -216,12 +219,13 @@ function permissionSetup(){
     (alerts?button('Allow notifications','notifications'):'')+(location?button('Allow location','location-permission'):'')+
     button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
-function pageContent(){return ({overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
+function pageContent(){return ({overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
   root.querySelector('h1')?.focus();
   if(page==='activity')loadActivity();
+  if(page==='pay')loadPay();
 }
 function overview(){
   const active=data.jobs.filter(job=>job.step<4),issues=openReviews();
@@ -531,24 +535,120 @@ function threadView(job){
   return panel(job.id+' · '+job.car,button('Job details','detail',job.id,'link'),'<div class="panelbody"><p class="muted">'+esc(thread?.owner&&inOffice()?'Handled by '+name(thread.owner):thread?.status==='closed'?'Conversation closed':data.online?'Office available':'Office offline · leave a message')+'</p><div id="message-log" class="chat" aria-label="Messages" role="log">'+(messages.map(message=>'<div class="msg '+(message.side===(inOffice()?'office':'driver')?'mine':'')+'"><strong>'+esc(message.name)+'</strong> <small>'+esc(when.format(message.at))+'</small><p>'+esc(message.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+controls+'</div>'+form('send',hide('id',job.id)+area('Message','message','',1200),'Send message')+'</div>','inbox-thread');
 }
 function teamPage(){
-  const people=data.people.map(person=>'<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+(person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div><div class="actions">'+(manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'')+(owner()&&person.role==='driver'?button(person.override?.until>Date.now()?'Edit driver override':'Driver pickup override','override-driver',person.id,'link'):'')+(owner()?button('View activity','staff-activity',person.id,'link')+staffExportControl(person,'link'):'')+'</div></div></div>').join('');
+  const people=data.people.map(person=>'<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+(person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div><div class="actions">'+(manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'')+(owner()&&person.role==='driver'?button(person.override?.until>Date.now()?'Edit driver override':'Driver pickup override','override-driver',person.id,'link'):'')+(owner()?button('View activity','staff-activity',person.id,'link')+button('View pay','staff-pay',person.id,'link')+staffExportControl(person,'link')+staffExportControl(person,'link','json'):'')+'</div></div></div>').join('');
   return intro('Staff','Active means recent interaction in an open app tab. Inactive includes five minutes away or idle.',
     '<div class="actions">'+(owner()?button('Recent activity','page','activity'):'')+(manage()?button('+ Add staff','staff','','primary'):'')+'</div>')+
     panel('Team directory','','<div class="panelbody">'+people+'</div>');
 }
-function staffExportPath(id){return '/api/staff-export?'+new URLSearchParams({staff:id})}
-function staffExportControl(member,style){
-  const label='Download data';
-  return data.previewOnly?button(label,'download-staff',member.id,style):
-    '<a class="action-link '+style+'" href="'+esc(staffExportPath(member.id))+'" download aria-label="Download data for '+esc(member.name)+'">'+label+'</a>';
+function staffExportPath(id,format){return '/api/staff-export?'+new URLSearchParams({staff:id,format})}
+function staffExportControl(member,style,format='html'){
+  const label=format==='html'?'Download report':'Raw JSON';
+  return data.previewOnly?'<button type="button" class="'+style+'" data-action="download-staff" data-id="'+esc(member.id)+'" data-format="'+format+'">'+label+'</button>':
+    '<a class="action-link '+style+'" href="'+esc(staffExportPath(member.id,format))+'" download aria-label="'+label+' for '+esc(member.name)+'">'+label+'</a>';
 }
-async function downloadPreviewStaff(id){
-  const result=await api(staffExportPath(id));
-  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+async function downloadPreviewStaff(id,format){
+  const result=await api(staffExportPath(id,format));
+  const html=format==='html';
+  const url=URL.createObjectURL(new Blob([html?result.html:JSON.stringify(result,null,2)],{type:html?'text/html;charset=utf-8':'application/json'}));
   const link=document.createElement('a');
-  link.href=url;link.download='relay-staff-'+result.records.account.username.replace(/[^a-z0-9._-]/gi,'-')+'.json';
+  link.href=url;link.download=html?result.filename:'relay-staff-'+result.records.account.username.replace(/[^a-z0-9._-]/gi,'-')+'.json';
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const priced=pence=>pence==null?'Needs review':payCurrency.format(pence/100);
+function hoursWorked(ms){
+  const minutes=Math.floor(ms/60000);
+  return Math.floor(minutes/60)+'h '+(minutes%60)+'m';
+}
+function describeRate(rate){
+  if(!rate)return 'Rate needed';
+  return rate.kind==='hourly'?priced(rate.hourlyPence)+'/hour':priced(rate.basePence)+' up to '+rate.firstMiles+' mi · '+priced(rate.extraPence)+'/extra mi';
+}
+function payTable(title,headers,rows,empty){
+  return panel(title,'',rows.length?'<div class="tablewrap" tabindex="0" role="region" aria-label="'+esc(title)+'"><table><thead><tr>'+headers.map(label=>'<th scope="col">'+esc(label)+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p class="empty">'+esc(empty)+'</p>');
+}
+function payPerson(){return owner()?person(payStaff)||data.people.find(member=>member.role!=='owner')||data.user:data.user}
+function payPage(){
+  const member=payPerson(),today=jobDate();
+  payFrom||=today.slice(0,7)+'-01';payTo||=today;
+  const staff=owner()?'<label>Staff member<select id="pay-staff">'+data.people.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(person=>'<option value="'+esc(person.id)+'" '+(person.id===member.id?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>':'';
+  const filter='<div class="panelbody"><div id="pay-filters" class="form pay-filters">'+staff+field('From','payFrom',payFrom,'id="pay-from" type="date"')+field('To','payTo',payTo,'id="pay-to" type="date"')+button('Refresh','pay-refresh')+'</div></div>';
+  return intro('Pay and hours',owner()?'Rates, recorded hours and delivery earnings before tax.':'Your recorded hours and estimated earnings before tax.',owner()?staffExportControl(member,'soft'):'')+
+    panel('Pay period',owner()?'<div class="actions">'+button('Set rate','pay-rate',member.id,'primary')+button('Record verified hours','pay-time',member.id)+button('Record proposed adjustment','pay-adjustment',member.id)+'</div>':'',filter)+
+    '<div id="pay-results" class="pay-results">'+payResults()+'</div>';
+}
+function payResults(){
+  if(!payRecords)return '<p class="empty" role="status">Loading pay records…</p>';
+  if(payRecords.error)return '<p class="activity-error" role="alert">'+esc(payRecords.error)+'</p>';
+  const {rates,days,shifts,hourly,deliveries,adjustments,exceptions,withdrawnTime,pending,grossPence,recordedMs}=payRecords;
+  const summary=[[priced(grossPence),'Priced work before tax'],[hoursWorked(recordedMs),'Closed recorded and verified hours'],[deliveries.length,'Completed delivery records'],[pending,'Pay lines needing review']];
+  return '<div class="stats">'+summary.map(([value,label])=>'<div class="card"><div class="metric">'+esc(value)+'</div><small>'+esc(label)+'</small></div>').join('')+'</div>'+
+    payTable('Delivery pay',['Job and date','Miles and evidence','Rate','Amount'],deliveries.map(line=>[
+      '<strong>'+esc(line.id+' · '+line.car)+'</strong><small>'+esc(line.day||'Completion date needed')+'</small>',
+      '<strong>'+esc(line.miles==null?'Mileage needs review':line.miles.toFixed(2)+' mi')+'</strong><small>'+esc(line.source+(line.extraMiles==null?'':' · '+line.extraMiles.toFixed(2)+' extra mi'))+'</small>'+(line.reason?'<small>'+esc(line.reason)+'</small>':'')+
+        (owner()?button('Confirm mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.')+
+    payTable('Daily hours',['Date','Total','Of which verified'],days.map(day=>[esc(day.day),esc(hoursWorked(day.duration)),esc(hoursWorked(day.verified))]),'No closed hours in this period.')+
+    payTable('Shift records',['Record','Clocked on','Clocked off','Hours in period'],shifts.map(shift=>[
+      esc(shift.id)+(shift.reason?'<small>'+esc('Verified by '+shift.by+' · '+shift.reason)+'</small>'+(owner()?button('Withdraw','pay-withdraw-time',shift.id,'link'):''):''),
+      esc(date.format(shift.inAt)),shift.outAt?esc(date.format(shift.outAt)):pill('Open','amber'),shift.outAt?esc(hoursWorked(shift.recordedMs)):'—']), 'No shifts in this period.')+
+    (withdrawnTime.length?payTable('Withdrawn time entries',['Record','Dates','Reason'],withdrawnTime.map(shift=>[esc(shift.id),esc(date.format(shift.inAt)+' → '+date.format(shift.outAt)),esc(shift.withdrawal.reason)]),''):'')+
+    payTable('Hourly pay',['Date','Shift','Hours','Rate','Amount'],hourly.map(line=>[esc(line.day),esc(line.shiftId),esc(hoursWorked(line.duration)),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No hourly pay lines in this period.')+
+    payTable('Proposed adjustments',['Date','Amount','Reason and authority','Status'],adjustments.map(item=>[esc(item.day),esc(priced(item.pence)),esc(item.reason)+(item.basis?'<small>'+esc(item.basis)+'</small>':'')+(item.flag?'<small>'+esc(item.flag)+'</small>':'')+'<small>'+esc('Recorded by '+item.by)+'</small>',
+      item.withdrawal?pill('Withdrawn')+'<small>'+esc(item.withdrawal.reason)+'</small>':pill('Separate from gross','amber')+(owner()?button('Withdraw','pay-withdraw-adjustment',item.id,'link'):'')]),'No proposed adjustments in this period.')+
+    payTable('Work record exceptions',['Date','Exception','Review'],exceptions.map(flag=>[esc(date.format(flag.at)),esc(flag.kind)+(flag.jobId?'<small>'+esc(flag.jobId)+'</small>':''),flag.review?esc(flag.review.note):pill('Needs review','amber')+(owner()&&reviewById('work:'+flag.id)?button('Open review','open-review','work:'+flag.id,'link'):'')]),'No work record exceptions in this period.')+
+    payTable('Rate history',['Effective date','Rate','Recorded by'],rates.slice().reverse().map(rate=>[esc(rate.from),esc(describeRate(rate)),esc(rate.by)+(rate.at?'<small>'+esc(date.format(rate.at))+'</small>':'')]),'No rates configured for this staff member.');
+}
+async function loadPay(){
+  if(page!=='pay'||!data)return;
+  const staff=payPerson().id,params=new URLSearchParams({staff,from:payFrom,to:payTo}),id=++payRequest;
+  const results=root.querySelector('#pay-results');
+  payRecords=null;
+  if(results)results.innerHTML=payResults();
+  try{
+    const result=await api('/api/pay?'+params);
+    if(id!==payRequest||page!=='pay')return;
+    payRecords=result;
+  }catch(error){
+    if(id!==payRequest||page!=='pay')return;
+    if(error.status===401){showLogin('Your session ended. Sign in again.');return}
+    payRecords={error:error.message};
+  }
+  const current=root.querySelector('#pay-results');
+  if(current)current.innerHTML=payResults();
+}
+function payForm(kind,id){
+  const member=payPerson(),staff=hide('staff',member.id),today=jobDate(),money='required type="number" step="0.01" min="0" max="99999.99"';
+  if(kind==='pay-rate'){
+    const rate=payRecords?.rates?.filter(item=>item.kind===(member.role==='driver'?'mileage':'hourly')).at(-1);
+    const value=pence=>pence==null?'':(pence/100).toFixed(2);
+    const fields=member.role==='driver'?field('Miles included in base amount','firstMiles',rate?.firstMiles??'',money)+field('Base amount per completed delivery (£)','base',value(rate?.basePence),money)+field('Amount per additional mile (£)','extra',value(rate?.extraPence),money):field('Hourly rate (£)','hourly',value(rate?.hourlyPence),money);
+    show(kind,id,'Set rate · '+member.name,form(kind,staff+field('Effective date','from',today,'required type="date"')+fields+
+      '<p class="muted">The effective date controls which dates are repriced. Previous entries remain in rate history.</p>','Save rate'));
+  }else if(kind==='pay-time'){
+    show(kind,id,'Record verified hours · '+member.name,form(kind,staff+field('Work date','day',today,'required type="date"')+
+      '<div class="two">'+field('Clocked on','start','','required type="time"')+field('Clocked off','end','','required type="time"')+'</div>'+check('Clock-off was the following day','overnight',false)+
+      area('Reason and evidence','reason','',500,true),'Save verified hours'));
+  }else if(kind==='pay-mileage'){
+    const line=payRecords?.deliveries.find(item=>item.id===id);
+    if(!line)return;
+    const drivers=line.eligibleDrivers.map(id=>'<option value="'+esc(id)+'" '+(member.id===id?'selected':'')+'>'+esc(name(id))+'</option>').join('');
+    show(kind,id,'Confirm mileage · '+id,form(kind,hide('job',id)+'<label>Payee<select name="staff" required>'+drivers+'</select></label>'+
+      (line.day?'<p class="muted">Completed '+esc(line.day)+'</p>':field('Verified completion date','completedDay',today,'required type="date"'))+
+      field('Verified total miles','miles',line.miles==null?'':line.miles.toFixed(2),money)+area('Reason and evidence','reason','',500,true),'Save mileage'));
+  }else if(kind==='pay-adjustment'){
+    const flags=(payRecords?.exceptions||[]).map(flag=>'<option value="'+esc(flag.id)+'">'+esc(flag.kind+(flag.jobId?' · '+flag.jobId:''))+'</option>').join('');
+    show(kind,id,'Proposed adjustment · '+member.name,form(kind,staff+field('Date','day',today,'required type="date"')+
+      '<label>Type<select name="kind"><option value="credit">Proposed addition</option><option value="deduction">Proposed deduction</option></select></label>'+
+      field('Amount (£)','amount','','required type="number" step="0.01" min="0.01" max="99999.99"')+
+      (flags?'<label>Work record exception<select name="flag"><option value="">Choose if applicable</option>'+flags+'</select></label>':'')+
+      field('Authority or contract reference (required for a deduction)','basis','','maxlength="200"')+
+      area('Reason','reason','',500,true)+'<p class="muted">Proposals are listed separately from the gross estimate.</p>','Save proposal'));
+  }else{
+    const type=kind==='pay-withdraw-time'?'time':'adjustment';
+    show('pay-withdraw',id,'Withdraw '+(type==='time'?'verified time':'proposed adjustment'),form('pay-withdraw',staff+hide('id',id)+hide('recordType',type)+
+      area('Reason for withdrawal','reason','',500,true),'Withdraw record'));
+  }
 }
 function resetActivity(){
   activityCursors=[0];activityRequest++;activityRecords=null;activityPending=null;
@@ -973,6 +1073,7 @@ function updateView(force){
   const focused=document.activeElement;
   if(force||!root.querySelector('#page-content')){render();return}
   updateCues();
+  if(page==='pay')return;
   if(page==='attention'){
     const rows=root.querySelector('#review-rows'),select=root.querySelector('#attention-filter');
     if(rows&&select){
@@ -1189,6 +1290,14 @@ document.addEventListener('click',async event=>{
         if(person(id).activityHidden)activityFilter.set('hidden','1');
         resetActivity();setPage('activity');
       }break;
+      case 'staff-pay':if(owner()&&person(id)){payStaff=id;payRecords=null;setPage('pay')}break;
+      case 'pay-refresh':await loadPay();break;
+      case 'pay-rate':
+      case 'pay-time':
+      case 'pay-mileage':
+      case 'pay-adjustment':
+      case 'pay-withdraw-time':
+      case 'pay-withdraw-adjustment':if(owner())payForm(action,id);break;
       case 'activity-kind':if(owner())changeActivityFilter('kind',id);break;
       case 'activity-clear':if(owner()){
         activityFilter=new URLSearchParams();resetActivity();
@@ -1207,7 +1316,7 @@ document.addEventListener('click',async event=>{
         await act('activity-visibility',{id,hidden});
         notify(hidden?'Staff member hidden from activity.':'Staff member restored to activity.');
       }break;
-      case 'download-staff':if(owner()&&data.previewOnly)await downloadPreviewStaff(id);break;
+      case 'download-staff':if(owner()&&data.previewOnly)await downloadPreviewStaff(id,target.dataset.format);break;
       case 'close':closeModal();break;
       case 'detail':if(job)jobDetail(job);break;
       case 'vehicle':if(job)vehicle(job);break;
@@ -1314,7 +1423,8 @@ document.addEventListener('submit',async event=>{
       await refresh(true);
       return;
     }
-    for(const key of ['flag','mute','confirmation','photo','acknowledged','withoutReply'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
+    for(const key of ['mute','confirmation','photo','acknowledged','withoutReply','overnight'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
+    if(kind==='check')values.flag=values.flag==='on';
     if(kind==='staff')values.active=values.active==='yes';
     if(['job','step','update-issue','resolve','undo-issue','review-decision'].includes(kind))values.revision=Number(values.revision);
     if(kind==='photo'){
@@ -1324,6 +1434,7 @@ document.addEventListener('submit',async event=>{
     }
     if(kind==='report-incident'&&data.shift&&incidentFix&&Date.now()-incidentFix.at<120000)values.fix=incidentFix.point;
     await act(kind,values);
+    if(kind.startsWith('pay-')){closeModal();await loadPay();notify('Pay record saved.');return}
     if(['photo','check','step'].includes(kind)){
       const job=jobById(values.id);
       jobDetail(job);
@@ -1360,6 +1471,11 @@ root.addEventListener('change',event=>{
   if(page==='activity'&&owner()&&event.target.closest('#activity-filters')){
     const field=event.target;
     changeActivityFilter(field.name,field.type==='checkbox'?(field.checked?'1':''):field.value);
+  }
+  if(page==='pay'){
+    if(event.target.id==='pay-staff'){payStaff=event.target.value;payRecords=null;render();root.querySelector('#pay-staff')?.focus();loadPay()}
+    if(event.target.id==='pay-from'){payFrom=event.target.value;loadPay()}
+    if(event.target.id==='pay-to'){payTo=event.target.value;loadPay()}
   }
 });
 for(const type of ['pointerdown','keydown','wheel'])document.addEventListener(type,()=>touch(),{passive:true});
