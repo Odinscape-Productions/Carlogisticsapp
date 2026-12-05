@@ -4,6 +4,8 @@ A server-backed web app for driveaway vehicle deliveries with a desktop dispatch
 
 [Interactive GitHub Pages preview](https://odinscape-productions.github.io/Carlogisticsapp/) uses the same desktop and mobile interface with fictional records. Choose Office, Driver or Owner. It saves in the current browser and can show device notifications while open. Drivers can try real browser location or simulate site movements. Real preview coordinates stay in memory for that browser tab and are cleared on sign-out. Shared records and push when Relay is closed require the hosted server. Rebuild the preview with `node preview/build.mjs` after frontend or workflow changes.
 
+Choose **Dispatch**, **Control Room**, **Ledger** or **Field** on the sign-in screen. Each uses the same jobs and permissions. Switch the design from **Device** after signing in. The choice is remembered on that device.
+
 ## Run locally
 
 1. Install Node.js 24 or newer and run `npm install` to install the Web Push dependency.
@@ -57,6 +59,11 @@ Use **View history** in **Need attention** to see previous and new issue states,
 - The live bar and **Need attention** show active, escalated and resolved job issues, driver incidents, missing work records and explicit support requests. The office bell shows all unresolved reviews. Office staff can record an outcome or choose **Escalate to owner** and explain the decision they need.
 - The owner's bell counts active escalations. Routine alerts go to office staff. While clocked on, the owner gets one summary per 30-minute shift interval with unresolved items. The public preview updates while Relay is open. Background device alerts require the hosted HTTPS app and notification permission.
 - On supported Android launchers, long-press the installed Relay icon and choose **Review queue** to open it directly. The live bar is displayed within Relay after sign-in.
+
+### Driver checks and review decisions
+
+- **Need attention → Open review** brings together the evidence, a private discussion with the assigned driver and the office's decision. The driver receives a question in **Updates → Review requests** and can reply there. If the office closes a review before the driver answers, it records why. Automatic fixes such as a late photo leave an existing driver discussion open until the office records its decision.
+- At collection and departure, Relay prompts drivers who are clocked off or have no fresh shared location. The driver can clock on and start or retry sharing without closing the status form. Continuing with an exception requires explicit confirmation. If a job is already underway, the driver sees a reminder to check the app when safely parked. Background reminders use the hosted app's Web Push service.
 
 ### Staff activity and downloads
 
