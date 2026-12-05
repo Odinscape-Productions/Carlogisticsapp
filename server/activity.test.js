@@ -49,12 +49,18 @@ test('owners can filter, hide and export a staff history across a restart',async
   const office=await login('office',options.demoPassword);
   const staffActivity='/api/activity?staff=jamie';
   const download='/api/staff-export?staff=jamie';
+  const pay='/api/pay?staff=jamie';
   assert.equal((await request(staffActivity)).status,401);
   for(const cookie of [driver,office]){
     assert.equal((await request(staffActivity,cookie)).status,403);
     assert.equal((await request(download,cookie)).status,403);
+    assert.equal((await request('/api/action',cookie,{action:'pay-rate',staff:'jamie'})).status,403);
     assert.equal((await request('/api/action',cookie,{action:'activity-visibility',id:'jamie',hidden:true})).status,403);
   }
+  assert.equal((await request(pay,office)).status,403);
+  assert.equal((await request(pay,driver)).status,200);
+  await action(owner,'pay-rate',{staff:'jamie',from:'2025-07-01',firstMiles:'20',base:'25',extra:'1.10'});
+  assert.equal((await (await request(pay,owner)).json()).rates[0].basePence,2500);
   assert.equal((await request('/api/activity?from=2025-02-30',owner)).status,400);
   assert.equal((await request('/api/activity?from=2025-07-02&to=2025-07-01',owner)).status,400);
 
@@ -71,6 +77,7 @@ test('owners can filter, hide and export a staff history across a restart',async
   await action(driver,'clock-in');
   await action(driver,'check',{id:'RL-1042',location:'Leeds',status:'On break',note:'Parked at a service area'});
   await action(driver,'send',{id:'RL-1042',message:'Driver test update'});
+  await action(office,'send',{id:'RL-1042',message:'Office reply with <b>literal text</b>.'});
   const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFioAAAAASUVORK5CYII=';
   await action(driver,'photo',{id:'RL-1042',stage:'Collection',data:'data:image/png;base64,'+png});
   await action(driver,'clock-out');
@@ -103,7 +110,16 @@ test('owners can filter, hide and export a staff history across a restart',async
   assert.equal(records.activity.filter(item=>item.event==='Signed in').length,501);
   assert.equal(records.activity.find(item=>item.event==='Parked check-in').detail.place,'Leeds');
   assert.ok(records.supportMessages.some(message=>message.text==='Driver test update'));
+  assert.ok(records.supportThreads.some(thread=>thread.messages.some(message=>message.text==='Office reply with <b>literal text</b>.')));
   assert.equal(photoFiles[0].base64,png);
+  const report=await request(download+'&format=html',owner);
+  assert.match(report.headers.get('content-disposition'),/attachment; filename="relay-staff-driver\.html"/);
+  const html=await report.text();
+  assert.match(html,/<blockquote>Driver test update<\/blockquote>/);
+  assert.match(html,/<blockquote>Office reply with &lt;b&gt;literal text&lt;\/b&gt;\.<\/blockquote>/);
+  assert.match(html,/<h3>Daily summary<\/h3>/);
+  assert.match(html,/data:image\/png;base64,/);
+  assert.doesNotMatch(html,/test-driver-password|test-owner-password|passwordHash|relay_session/);
   await action(owner,'activity-visibility',{id:'jamie',hidden:false});
   assert.equal((await (await request(staffActivity+'&kind=clocked-on',owner)).json()).items.length,1);
 });
