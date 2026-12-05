@@ -56,6 +56,12 @@ export function staffRecords(state,member,activity,lastSeen=null,now=Date.now())
     const actorId=message.actorId??identifyActivity(state.users,{user:message.name}).actorId;
     return message.side!=='assistant'&&actorId===id?[{jobId,...message}]:[];
   }));
+  const reviewDiscussions=Object.values(state.reviewConversations||{}).flatMap(discussion=>{
+    const ownCase=discussion.item.staffId===id;
+    const messages=discussion.messages.filter(message=>ownCase||message.actorId===id);
+    const decisions=[...(discussion.pastDecisions||[]),discussion.decision].filter(decision=>decision&&(ownCase||decision.actorId===id));
+    return messages.length||decisions.length?[{id:discussion.item.id,jobId:discussion.item.jobId,messages,decisions}]:[];
+  });
   const jobIds=new Set([
     ...activity.map(event=>event.subject),...workFlags.map(flag=>flag.jobId),
     ...incidents.map(incident=>incident.jobId),...ownMessages.map(message=>message.jobId)
@@ -86,6 +92,6 @@ export function staffRecords(state,member,activity,lastSeen=null,now=Date.now())
     schemaVersion:1,exportedAt:new Date(now).toISOString(),timeZone:'Europe/London',eventTimestamps:'Unix milliseconds',
     account:{id,name,username:login,role,accessEnabled:active,hiddenFromActivity:activityHidden===true,availableForSupport:available===true,lastSeen,pickupOverride:override},
     activity,shifts:(state.shifts||[]).filter(shift=>shift.user===id),workFlags,jobs,incidents,
-    jobUpdates:state.jobUpdates?.[id]||[],supportMessages:ownMessages,photos
+    jobUpdates:state.jobUpdates?.[id]||[],supportMessages:ownMessages,reviewDiscussions,photos
   };
 }
