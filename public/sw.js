@@ -9,6 +9,10 @@ self.addEventListener('push',event=>{
     'office-review':{body:'A dispatch item needs your review.',tag:'relay-office-review',screen:'attention'},
     'owner-review':{body:'The office escalated an item for your review.',tag:'relay-owner-review',screen:'attention'},
     'owner-digest':{body:Number.isSafeInteger(message.count)&&message.count>0?'Shift update. '+message.count+' '+(message.count===1?'review remains':'reviews remain')+' unresolved.':'Shift update. Reviews are waiting.',tag:'relay-owner-digest',screen:'attention'},
+    'review-question':{body:'The office asked about a review. Reply in Relay when parked.',tag:'relay-review-question',screen:'updates'},
+    'office-review-reply':{body:'A driver replied to a review.',tag:'relay-review-reply',screen:'attention'},
+    'driver-off-shift':{body:'You have a job underway and are clocked off. Check Relay when parked.',tag:'relay-driver-readiness',screen:'jobs'},
+    'driver-location':{body:'Relay has no current shared location for your job. Check location sharing when parked.',tag:'relay-driver-readiness',screen:'jobs'},
     'incident-response':{body:'Dispatch updated your incident report.',tag:'relay-incident',screen:'jobs'},
     support:{body:'A new support message is ready to read.',tag:'relay-support',screen:'support'}
   };
