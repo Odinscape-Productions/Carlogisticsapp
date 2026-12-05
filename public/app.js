@@ -14,6 +14,15 @@ const tab=crypto.randomUUID();
 let data=null,page='overview',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
 let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
 const volatilePreferences=new Map();
+const workspaceDesigns={
+  dispatch:{name:'Dispatch',copy:'Sidebar and driver board'},
+  command:{name:'Control Room',copy:'Dark workspace with top navigation'},
+  ledger:{name:'Ledger',copy:'Schedule-first with a compact sidebar'},
+  field:{name:'Field',copy:'Delivery cards and review queue first'}
+};
+const savedDesign=devicePreference('design');
+let workspaceDesign=Object.hasOwn(workspaceDesigns,savedDesign)?savedDesign:'dispatch';
+document.documentElement?.setAttribute('data-design',workspaceDesign);
 let locationPermission='prompt',locationStatus=null,permissionSetupDismissed=devicePreference('setup-dismissed')==='yes';
 let attentionFilter='open';
 const activityTabs=[['','All activity'],['signed-in','Signed in'],['clocked-on','Clocked on'],['clocked-off','Clocked off'],['signed-out','Signed out'],['other','Other']];
@@ -21,7 +30,8 @@ let activityFilter=new URLSearchParams(),activityCursors=[0],activityRecords=nul
 const initialScreen=new URLSearchParams(location.search).get('screen');
 const notificationScreens=['jobs','support','updates','device','live','attention'];
 const seen=new Set(),seenJobUpdates=new Set();
-const seenIncidents=new Set(),seenReviews=new Map();
+const seenIncidents=new Set(),seenReviews=new Map(),seenReviewQuestions=new Map();
+let activeDriverWarning='',readingReview='';
 let liveTimer=null,liveGeneration=0,liveWrite=null,lastLiveError='',lastSuccessfulLive=0,incidentFix=null;
 let selectedDriver='',fleetTrip=null;
 let sampleMovement=0;
@@ -98,14 +108,32 @@ function announce(count){
   notify(message);
   notifyDevice('A new support message is ready to read.','support','relay-support');
 }
+function designPicker(){
+  return '<div class="design-picker" role="group" aria-label="Workspace design">'+Object.entries(workspaceDesigns).map(([id,design])=>
+    '<button type="button" class="design-option" data-action="workspace-design" data-id="'+id+'" aria-pressed="'+(id===workspaceDesign)+'">'+
+    '<span class="design-preview design-preview-'+id+'" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><strong>'+design.name+'</strong><small>'+design.copy+'</small></button>').join('')+'</div>';
+}
+function chooseWorkspaceDesign(id){
+  if(!Object.hasOwn(workspaceDesigns,id)||id===workspaceDesign)return;
+  workspaceDesign=id;
+  document.documentElement?.setAttribute('data-design',id);
+  devicePreference('design',id);
+  if(data&&page==='overview')render();
+  for(const tile of root.querySelectorAll('[data-action="workspace-design"]'))tile.setAttribute('aria-pressed',String(tile.dataset.id===id));
+  redrawFleet();
+}
 function showLogin(error=''){
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();seenIncidents.clear();seenReviews.clear();attentionFilter='open';conversation='';pushActive=false;signedInGeneration++;stopGPS();stopLiveTracking();fleetMapView('fit');
+  seenReviewQuestions.clear();activeDriverWarning='';readingReview='';
   if(modal.open)closeModal(false);
   selectedDriver='';fleetTrip=null;
   activityFilter=new URLSearchParams();resetActivity();
   const preview=typeof globalThis.relayPreview==='function';
-  const examples=preview?'<div class="demo"><strong>Interactive preview</strong><p>Fictional jobs and sample accounts. Changes stay in this browser.</p><div class="actions">'+button('Office','preview-login','office','link')+button('Driver','preview-login','driver','link')+button('Owner','preview-login','owner','link')+'</div></div>':'';
-  root.innerHTML='<main id="main-content" class="login" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><div class="hero-route" aria-hidden="true"><span>Collection</span><i></i><span>Delivery</span></div></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">'+(preview?'Choose a preview account below.':'Use the account issued by your company.')+'</p>'+form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in')+'<p class="save-feedback" role="alert">'+esc(error)+'</p>'+examples+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
+  const examples=preview?'<div class="demo"><p>Sample accounts use fictional jobs shared in this browser.</p><div class="actions">'+button('Owner','preview-login','owner','primary')+button('Office','preview-login','office')+button('Driver','preview-login','driver')+'</div></div>':'';
+  const loginForm=form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in');
+  root.innerHTML='<main id="main-content" class="login showcase" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br> in view.</h1><p>Plan collections, track handovers and review exceptions in one workspace.</p></div><section class="showcase-designs"><h2>Choose a workspace design</h2>'+designPicker()+'</section></section><section class="loginPane"><div class="loginForm"><h2>'+(preview?'Try Relay Dispatch':'Sign in to Relay')+'</h2>'+examples+
+    (preview?'<details class="custom-login"><summary>Sign in with a custom account</summary>'+loginForm+'</details>':loginForm)+
+    '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
 function render(){
   const allowed=inOffice()?['overview','attention','live','shifts','jobs','vehicles','board','support','team',...(owner()?['activity']:[]),'device']:['jobs','updates','shifts','support','device'];
@@ -122,7 +150,7 @@ function render(){
     view.innerHTML=pageContent();
   }else{
     const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':id==='updates'?'<span class="nav-count" data-job-unread hidden></span>':'')+'</button>').join('');
-    root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="review-bar"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="job-update-banner" class="alert-banner" role="status"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+    root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="review-bar"></div><div id="driver-readiness"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="job-update-banner" class="alert-banner" role="status"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   }
   updateCues();
   redrawFleet();
@@ -152,6 +180,10 @@ function updateReviewCues(){
 }
 function updateCues(){
   updateReviewCues();
+  const driverBanner=root.querySelector('#driver-readiness');
+  const warning=activeReadiness();
+  const warningMarkup=warning?'<section class="readiness-banner"><div><strong>'+readinessTitle(warning)+'</strong><p>'+readinessCopy(warning,true)+'</p></div>'+button(readinessAction(warning),'driver-prepare')+'</section>':'';
+  if(driverBanner&&driverBanner.innerHTML!==warningMarkup)driverBanner.innerHTML=warningMarkup;
   const count=unread(),badge=root.querySelector('[data-unread]'),banner=root.querySelector('#message-banner');
   if(!badge||!banner)return;
   badge.hidden=!count;badge.textContent=count||'';
@@ -159,11 +191,12 @@ function updateCues(){
   const next=count&&!owner()&&page!=='support'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
   if(banner.innerHTML!==next)banner.innerHTML=next;
   const updateCount=(data.jobUpdates||[]).filter(update=>!update.read).length;
+  const reviewCount=inOffice()?0:(data.reviewDiscussions||[]).filter(unreadReview).length;
   const updateBadge=root.querySelector('[data-job-unread]'),updateBanner=root.querySelector('#job-update-banner');
   if(updateBadge&&updateBanner){
-    updateBadge.hidden=!updateCount;updateBadge.textContent=updateCount||'';
-    updateBadge.setAttribute('aria-label',updateCount+' unread job updates');
-    const nextUpdate=updateCount&&page!=='updates'?'<strong>'+updateCount+' unread job '+(updateCount===1?'update':'updates')+'</strong>'+button('View updates','page','updates','link'):'';
+    updateBadge.hidden=!(updateCount+reviewCount);updateBadge.textContent=(updateCount+reviewCount)||'';
+    updateBadge.setAttribute('aria-label',updateCount+' unread job updates, '+reviewCount+' new review requests');
+    const nextUpdate=(reviewCount||updateCount)&&page!=='updates'?'<strong>'+[reviewCount?reviewCount+' new review '+(reviewCount===1?'request':'requests'):'',updateCount?updateCount+' unread job '+(updateCount===1?'update':'updates'):''].filter(Boolean).join(' · ')+'</strong>'+button('View updates','page','updates','link'):'';
     if(updateBanner.innerHTML!==nextUpdate)updateBanner.innerHTML=nextUpdate;
   }
   const officeStatus=root.querySelector('#office-indicator');
@@ -193,8 +226,13 @@ function setPage(id){
 function overview(){
   const active=data.jobs.filter(job=>job.step<4),issues=openReviews();
   const counts=[[active.length,'Open jobs','Assigned and underway'],[active.filter(job=>job.step===3).length,'In transit','Vehicles being delivered'],[issues.length,'Need attention','Unresolved reviews'],[data.jobs.length-active.length,'Delivered','Completed handovers']];
+  const cards='<div class="stats">'+counts.map(([n,title,copy])=>'<div class="card"><div class="tile">'+title+'</div><div class="metric">'+n+'</div><small>'+copy+'</small></div>').join('')+'</div>';
+  const reviews=panel('Needs attention',button('View reviews','review-open','','link'),'<div class="panelbody">'+(issues.slice(0,5).map(item=>'<div class="event"><span class="avatar" aria-hidden="true">!</span><div><h3>'+esc(item.title)+'</h3><small>'+esc(item.description||item.jobId)+'</small></div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>');
+  const fieldJobs='<div class="field-deliveries">'+[...active].sort((a,b)=>a.due.localeCompare(b.due)).slice(0,6).map(job=>'<article class="card"><div>'+status(job)+'<small>Due '+esc(job.due)+'</small></div><h3>'+esc(job.car)+'</h3><p>'+esc(job.from+' → '+job.to)+'</p><small>'+esc(name(job.driver))+'</small>'+button('Open '+job.id,'detail',job.id,'link')+'</article>').join('')+'</div>';
+  const sections={stats:cards,board:board(false),reviews,schedule:panel(workspaceDesign==='field'?'Open deliveries':'Delivery schedule',button('View all jobs','page','jobs','link'),workspaceDesign==='field'?(active.length?fieldJobs:'<p class="empty">No open deliveries.</p>'):jobTable(data.jobs))};
+  const orders={dispatch:['stats','board','reviews','schedule'],command:['stats','board','schedule','reviews'],ledger:['stats','schedule','reviews','board'],field:['stats','reviews','schedule','board']};
   return intro('Dispatch overview','Vehicle movements, driver updates and handovers.',button('+ New job','edit','','primary'))+
-    '<div class="stats">'+counts.map(([n,title,copy])=>'<div class="card"><div class="tile">'+title+'</div><div class="metric">'+n+'</div><small>'+copy+'</small></div>').join('')+'</div><div class="split">'+board(false)+panel('Needs attention',button('View reviews','review-open','','link'),'<div class="panelbody">'+(issues.slice(0,5).map(item=>'<div class="event"><span class="avatar" aria-hidden="true">!</span><div><h3>'+esc(item.title)+'</h3><small>'+esc(item.description||item.jobId)+'</small></div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>')+'</div>'+panel('Delivery schedule',button('View all jobs','page','jobs','link'),jobTable(data.jobs));
+    '<div class="overview-layout">'+orders[workspaceDesign].map(key=>'<div class="overview-'+key+'">'+sections[key]+'</div>').join('')+'</div>';
 }
 const hasAttention=job=>Boolean(job.issue||job.warning);
 const newestAttention=job=>job.attentionHistory?.at(-1);
@@ -209,23 +247,28 @@ function reviewFilters(){
 function reviewControls(item){
   if(item.type==='job')return button('View history','attention-history',item.jobId,'link');
   if(item.type==='support')return button('Open conversation','thread',item.jobId,'link');
-  if(item.type==='work')return item.resolved?'':button('Review work record','review-shift-flag',item.recordId);
-  if(item.resolved)return '';
-  return button('Open on live map','review-incident',item.recordId,'link')+(item.acknowledged?
-    button('Resolve report','incident-resolve',item.recordId):button('Acknowledge','incident-ack',item.recordId));
+  if(item.type!=='incident'||item.recordResolved)return '';
+  return button('Open on live map','review-incident',item.recordId,'link')+(item.acknowledged?'':button('Acknowledge','incident-ack',item.recordId));
+}
+const reviewById=id=>(data.reviews||[]).find(item=>item.id===id);
+const reviewDiscussion=id=>(data.reviewDiscussions||[]).find(item=>item.id===id);
+const reviewTypes={job:'Job issue',work:'Work record',incident:'Driver incident',support:'Support request'};
+const unreadReview=item=>item.messages.some(message=>message.side==='office'&&message.id>item.readThrough);
+function reviewStatus(item){
+  if(item.resolved)return pill('Resolved','green');
+  if(item.discussion)return item.discussion.side==='driver'?pill('Driver replied','green'):pill('Awaiting driver','blue');
+  return item.acknowledged?pill('Acknowledged','blue'):pill('Needs review','amber');
 }
 function reviewRows(){
-  const typeNames={job:'Job issue',work:'Work record',incident:'Driver incident',support:'Support request'};
   const list=(data.reviews||[]).filter(item=>attentionFilter==='resolved'?item.resolved:!item.resolved&&(attentionFilter!=='escalated'||item.escalation));
   list.sort((a,b)=>attentionFilter==='resolved'?(b.resolvedAt||0)-(a.resolvedAt||0):
     Number(b.type==='incident')-Number(a.type==='incident')||Number(Boolean(b.escalation))-Number(Boolean(a.escalation))||(b.at||0)-(a.at||0));
   return list.map(item=>{
-    const details=[typeNames[item.type],item.jobId,item.staffId?name(item.staffId):'',item.at?date.format(item.at):''].filter(Boolean).join(' · ');
-    const state=item.resolved?pill('Resolved','green'):item.acknowledged?pill('Acknowledged','blue'):pill('Active','amber');
+    const details=[reviewTypes[item.type],item.jobId,item.staffId?name(item.staffId):'',item.at?date.format(item.at):''].filter(Boolean).join(' · ');
     const escalation=item.escalation?'<div class="review-escalation"><strong>Escalated by '+esc(item.escalation.by)+'</strong><p>'+esc(item.escalation.note)+'</p></div>':'';
     return '<article class="attention-row"><div><h3>'+esc(item.title)+'</h3><small>'+esc(details)+'</small>'+(item.description?'<p>'+esc(item.description)+'</p>':'')+
       (item.by?'<small>Resolved by '+esc(item.by)+(item.resolvedAt?' · '+esc(date.format(item.resolvedAt)):'')+'</small>':'')+
-      (item.note?'<p>'+esc(item.note)+'</p>':'')+escalation+'</div><div class="actions">'+state+reviewControls(item)+
+      (item.note?'<p>'+esc(item.note)+'</p>':'')+escalation+'</div><div class="actions">'+reviewStatus(item)+button('Open review','open-review',item.id,'primary')+
       (!owner()&&!item.resolved&&!item.escalation?button('Escalate to owner','escalate-review',item.id,'link'):'')+'</div></article>';
   }).join('')||'<p class="empty">No '+(attentionFilter==='open'?'active':attentionFilter)+' reviews.</p>';
 }
@@ -233,6 +276,54 @@ function attentionPage(){
   const controls='<label>Show <select id="attention-filter">'+reviewFilters().map(([key,label,count])=>'<option value="'+key+'"'+(attentionFilter===key?' selected':'')+'>'+label+' ('+count+')</option>').join('')+'</select></label>';
   const summary=owner()?'Review escalations when they arrive and check other dispatch items here.':'Review driver issues, exceptions and requests. Escalate items that need an owner decision.';
   return intro('Need attention',summary)+panel('Review queue',controls,'<div class="panelbody" id="review-rows">'+reviewRows()+'</div>','attention-panel');
+}
+function reviewMessages(discussion){
+  if(!discussion?.messages.length)return '<p class="muted">No messages yet.</p>';
+  return '<ol class="review-messages">'+discussion.messages.map(message=>'<li class="'+(message.side==='office'?'from-office':'from-driver')+'"><div><strong>'+esc(message.by)+'</strong><small>'+esc(date.format(message.at))+'</small></div><p>'+esc(message.text)+'</p></li>').join('')+'</ol>';
+}
+function markReviewRead(discussion){
+  if(inOffice()||!discussion||!unreadReview(discussion)||readingReview||document.hidden)return;
+  const through=discussion.messages.at(-1).id;
+  readingReview=discussion.id;
+  api('/api/action',{action:'review-read',id:discussion.id,through}).then(()=>refresh()).catch(()=>{}).finally(()=>readingReview='');
+}
+function openReview(id){
+  const discussion=reviewDiscussion(id),item=inOffice()?reviewById(id):null;
+  if(!item&&!discussion)return;
+  const job=jobById(item?.jobId),driver=item&&person(item.staffId);
+  const subject=[item?reviewTypes[item.type]:'Office review request',item?.jobId||discussion?.jobId,driver?.name].filter(Boolean).join(' · ');
+  const evidence=item?'<section class="review-case-section"><div class="review-section-head"><h3>Review evidence</h3><span id="review-case-status">'+reviewStatus(item)+'</span></div><small>'+esc(subject)+'</small>'+
+    (item.description?'<p>'+esc(item.description)+'</p>':'')+'<div class="actions">'+(job?button('Job record','review-job-record',job.id,'link'):'')+reviewControls(item)+'</div></section>':'<p class="muted">'+esc(subject)+'</p>';
+  const mayWrite=item?!item.resolved&&driver?.active&&driver.role==='driver':!discussion.closed;
+  const hasMessages=Boolean(discussion?.messages.length);
+  const write=mayWrite?form(item?'review-question':'review-reply',hide('id',id)+
+    area(item?(hasMessages?'Follow-up question':'What needs explaining?'):'Your response','message','',1200,true),item?(hasMessages?'Send follow-up':'Ask driver'):'Send response'):'';
+  const conversation='<section class="review-case-section"><h3>'+ (item?'Driver discussion':'Messages from the office')+'</h3><div id="review-discussion" role="log" aria-label="Review messages">'+reviewMessages(discussion)+'</div>'+write+'</section>';
+  let close='';
+  if(item?.resolved){
+    close='<section class="review-case-section"><h3>Decision</h3><p>'+esc(item.decision||'Resolved')+'</p>'+
+      (item.by?'<small>'+esc(item.by)+(item.resolvedAt?' · '+esc(date.format(item.resolvedAt)):'')+'</small>':'')+(item.note?'<p>'+esc(item.note)+'</p>':'')+'</section>';
+  }else if(item){
+    const requiresAck=item.type==='incident'&&!item.acknowledged&&!item.recordResolved;
+    const pending=discussion?.messages.at(-1)?.side==='office';
+    close='<section class="review-case-section"><h3>Record a decision</h3>'+(requiresAck?'<p class="muted">Acknowledge the incident before closing it.</p>':form('review-decision',hide('id',id)+hide('revision',newestAttention(job||{})?.revision||0)+
+      '<label>Outcome<select name="outcome" required><option value="">Choose an outcome</option>'+(data.reviewDecisions||[]).map(outcome=>'<option>'+esc(outcome)+'</option>').join('')+'</select></label>'+
+      area(pending?'Reason for closing without a reply':'Evidence and reasoning','note','',700,true)+(pending?check('Close before the driver replies','withoutReply',false):''),'Save decision'))+'</section>';
+  }else if(discussion.closed)close='<p class="muted">This review is closed.</p>';
+  show('review-case',id,item?.title||discussion.title,'<div class="review-case">'+evidence+conversation+close+'</div>');
+  if(!item)markReviewRead(discussion);
+}
+function syncReviewDialog(){
+  if(!modal.open||modalKind!=='review-case')return;
+  const discussion=reviewDiscussion(modalId),history=modal.querySelector('#review-discussion');
+  if(history){
+    const markup=reviewMessages(discussion);
+    if(history.innerHTML!==markup)history.innerHTML=markup;
+  }
+  const status=modal.querySelector('#review-case-status'),item=inOffice()?reviewById(modalId):null;
+  if(status&&item&&status.innerHTML!==reviewStatus(item))status.innerHTML=reviewStatus(item);
+  if(discussion?.closed&&(!inOffice()||item?.resolved)&&modal.querySelector('[data-form="review-reply"], [data-form="review-decision"]'))openReview(modalId);
+  if(!inOffice())markReviewRead(discussion);
 }
 function attentionState(snapshot){
   return [snapshot.issue,snapshot.warning?.text===snapshot.issue?'':snapshot.warning?.text].filter(Boolean).join(' · ')||'No open issue';
@@ -389,6 +480,9 @@ function board(full){
 }
 function boardPage(){return intro('Driver board','Latest reported place, ordered by delivery deadline.')+board(true)}
 function updatesPage(){
+  const requests=[...(data.reviewDiscussions||[])].sort((a,b)=>Number(a.closed)-Number(b.closed)||(b.messages.at(-1)?.at||0)-(a.messages.at(-1)?.at||0)).map(item=>
+    '<article class="attention-row"><div><h3>'+esc(item.title)+'</h3><small>'+esc(item.jobId||'Work record')+'</small></div><div class="actions">'+
+    (unreadReview(item)?pill('New message','amber'):item.closed?pill('Closed','green'):pill('Open','blue'))+button('Open review','open-review',item.id,'primary')+'</div></article>').join('');
   const cards=(data.jobUpdates||[]).map(update=>{
     const title=update.kind==='assigned'?'New job assigned':update.kind==='reassigned'?'Job reassigned':'Job details changed';
     const job=jobById(update.jobId);
@@ -397,7 +491,9 @@ function updatesPage(){
       '</div><div class="actions">'+(!update.read?pill('Unread','blue'):'')+(job?button('Open job','detail',job.id,'link'):'')+
       (!update.read?button('Mark as read','read-job-update',update.id):'')+'</div></article>';
   }).join('');
-  return intro('Job updates','Changes to your route, address, times and job instructions.')+panel('Recent updates','','<div class="panelbody">'+(cards||'<p class="empty">No job updates yet.</p>')+'</div>');
+  return intro('Updates','Job changes and questions from the office.')+
+    panel('Review requests','','<div class="panelbody">'+(requests||'<p class="empty">No review requests.</p>')+'</div>','review-inbox')+
+    panel('Job changes','','<div class="panelbody">'+(cards||'<p class="empty">No job updates yet.</p>')+'</div>');
 }
 function supportPage(){
   const list=[...data.jobs].filter(job=>{
@@ -530,7 +626,8 @@ function devicePage(){
   return intro('Device settings','Set up Relay on this device.')+'<div class="split">'+
     panel('Notifications',pill(alertStatus,enabled?'green':''),'<div class="panelbody setting-copy"><p>'+esc(alertHelp)+'</p><div class="actions">'+alertControls+'</div></div>')+
     panel('Install Relay',installed?pill('Installed','green'):'','<div class="panelbody setting-copy"><p>'+esc(installed?'Relay is already open as an installed app.':'On Android, open Relay in Chrome. Choose Install app or Add to Home screen from the browser menu.')+'</p>'+(!installed&&installEvent?button('Install Relay','install','','primary'):'')+'</div>')+
-    (!inOffice()?panel('Collection location',pill(locationLabel,gpsJob||locationPermission==='granted'?'green':''),'<div class="panelbody setting-copy"><p>'+esc(locationHelp)+'</p><div class="actions">'+(canLocate()?button(locationPermission==='granted'?'Check location':'Allow location','location-permission','','primary'):'')+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div></div>'):'')+'</div>';
+    (!inOffice()?panel('Collection location',pill(locationLabel,gpsJob||locationPermission==='granted'?'green':''),'<div class="panelbody setting-copy"><p>'+esc(locationHelp)+'</p><div class="actions">'+(canLocate()?button(locationPermission==='granted'?'Check location':'Allow location','location-permission','','primary'):'')+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div></div>'):'')+'</div>'+
+    panel('Workspace design','','<div class="panelbody device-designs">'+designPicker()+'</div>');
 }
 let returnFocus=null;
 function show(kind,id,title,body){
@@ -605,12 +702,32 @@ function override(scope,id){
     form('override',hide('scope',scope)+hide('id',id)+check('Mute departure warning','mute',active&&rule.mute)+check('Waive collection confirmation task','confirmation',active&&rule.confirmation)+check('Waive collection photo task','photo',active&&rule.photo)+field('Duration in hours','hours',8,'required type="number" min="1" max="168"')+field('Reason','reason',active?rule.reason:'','required maxlength="240"'),'Save override')+
     (active?button('Remove override','clear-override',scope+':'+id,'link'):''));
 }
-function step(job){
+const readinessTitle=warning=>warning==='off-shift'?'You’re clocked off':'No current shared location';
+const readinessAction=warning=>warning==='off-shift'?'Clock on and share location':'Start or retry location sharing';
+function readinessCopy(warning,underway=false){
+  if(warning==='off-shift')return underway?'You have a job underway. Clock on when safely parked to resume tracking.':'Clock on before setting off. If you continue clocked off, the entry goes to the office for review.';
+  return underway?'Your job is underway and dispatch has no current location. Check sharing when safely parked.':'Turn on location sharing and wait for a fix before setting off. Mileage can only be recorded while Relay receives your location.';
+}
+function activeReadiness(){
+  return !inOffice()&&data.jobs.some(job=>job.step>0&&job.step<4)?data.driverReadiness||'':'';
+}
+function step(job,place){
   const missing=job.step===2&&job.outstanding.length&&!job.pickupMuted;
+  const readiness=job.step<3?data.driverReadiness:'';
   show('step',job.id,stages[job.step+1],form('step',hide('id',job.id)+hide('from',job.step)+hide('revision',job.detailsRevision||0)+
-    (!data.shift?'<p class="collection-alert">You’re clocked off. This entry will be flagged for review and GPS mileage stays off.</p>':'')+
+    (readiness?'<div class="collection-alert"><strong>'+readinessTitle(readiness)+'</strong><p>'+readinessCopy(readiness)+'</p><div class="actions">'+button(readinessAction(readiness),'driver-prepare',job.id)+'</div><label class="choice"><input type="checkbox" name="readinessAcknowledged" value="'+readiness+'" required>Continue and log the exception</label></div>':
+      job.step===3&&!data.shift?'<p class="collection-alert">This handover will be flagged because you’re clocked off.</p>':'')+
     (missing?'<div class="collection-alert"><strong>Check before leaving</strong><p>Still needed: '+esc(job.outstanding.join(' and '))+'.</p>'+check('Continue with an incomplete checklist','acknowledged',false)+'</div>':'')+
-    field('Town, city or village','location',job.step===1?job.from:job.step===3?job.to:job.location,'required maxlength="100"'),'Save status'));
+    field('Town, city or village','location',place??(job.step===1?job.from:job.step===3?job.to:job.location),'required maxlength="100"'),'Save status'));
+}
+async function prepareDriver(job){
+  const place=modalKind==='step'?modal.querySelector('[name="location"]')?.value:undefined;
+  if(!data.shift)await act('clock-in');
+  if(liveTimer===null)await toggleLiveSharing();
+  else await publishLiveFix();
+  await refresh(true);
+  if(job&&jobById(job.id)?.step===job.step)step(jobById(job.id),place);
+  notify(data.driverReadiness?'No current location yet. Check permission and wait for a fix while parked.':'Clocked on and sharing your location.');
 }
 function checkIn(job){
   const labels=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
@@ -894,14 +1011,19 @@ function updateView(force){
 }
 function announceReviews(initial){
   if(!inOffice())return false;
-  const timestamp=item=>owner()?item.escalation.at:item.warningAt;
   const open=reviewAlertItems();
-  const added=open.filter(item=>!seenReviews.has(item.id)||(timestamp(item)&&timestamp(item)!==seenReviews.get(item.id)));
+  const added=open.filter(item=>{
+    const prior=seenReviews.get(item.id);
+    if(!prior)return true;
+    if(owner())return item.escalation.at!==prior.escalation?.at;
+    return (item.warningAt&&item.warningAt!==prior.warningAt)||(item.discussion?.replyId&&item.discussion.replyId!==prior.discussion?.replyId);
+  });
   if(!owner())seenReviews.clear();
   const known=owner()?data.reviews.filter(item=>item.escalation):open;
-  known.forEach(item=>seenReviews.set(item.id,timestamp(item)));
+  known.forEach(item=>seenReviews.set(item.id,item));
   if(!initial&&added.length){
     const message=owner()?'Office escalated '+added.length+' '+(added.length===1?'item':'items')+' for your review.':
+      added.some(item=>item.discussion?.side==='driver')?'A driver replied to a review.':
       added.some(item=>item.type==='incident')?'A driver incident needs a response.':added.length+' new '+(added.length===1?'item needs':'items need')+' review.';
     notify(message);
     notifyDevice(message,'attention',owner()?'relay-owner-review':'relay-office-review');
@@ -919,6 +1041,23 @@ function announceReviews(initial){
     }
   }
   return false;
+}
+function announceDriverChecks(initial){
+  if(inOffice())return;
+  const requests=(data.reviewDiscussions||[]).filter(unreadReview);
+  const newQuestion=requests.some(item=>item.messages.some(message=>message.side==='office'&&message.id>Math.max(item.readThrough,seenReviewQuestions.get(item.id)||0)));
+  for(const item of requests)seenReviewQuestions.set(item.id,item.messages.at(-1).id);
+  const warning=activeReadiness();
+  const showWarning=warning&&warning!==activeDriverWarning;
+  activeDriverWarning=warning;
+  if(initial)return;
+  if(newQuestion){
+    notify('The office asked about a review. Reply from Updates when parked.');
+    notifyDevice('The office asked about a review. Reply in Relay when parked.','updates','relay-review-question');
+  }else if(showWarning){
+    const message=readinessTitle(warning)+'. Check Relay when safely parked.';
+    notify(message);notifyDevice(message,'jobs','relay-driver-readiness');
+  }
 }
 async function refresh(force=false){
   if(refreshing&&!force)return;
@@ -951,12 +1090,14 @@ async function refresh(force=false){
       notifyDevice(summary,'jobs','relay-incident');
     }
     const reviewAlert=announceReviews(initial);
+    announceDriverChecks(initial);
     if(!initial&&newMessages.length&&!owner()&&!reviewAlert)announce(newMessages.length);
     if(!initial&&newUpdates.length){
       notify('Job details changed. Check Updates when parked.');
       notifyDevice('Your assigned jobs have changed. Check Relay when parked.','updates','relay-job-details');
     }
     updateView(force||initial);
+    syncReviewDialog();
     if(page==='activity'&&owner()){
       if(!activityFilter.has('hidden')&&person(activityFilter.get('staff'))?.activityHidden)changeActivityFilter('staff','');
       else if(force||activityCursors.length===1)loadActivity();
@@ -997,6 +1138,7 @@ async function refresh(force=false){
 document.addEventListener('click',async event=>{
   const target=event.target.closest('[data-action]');
   if(!target)return;
+  if(target.dataset.action==='workspace-design'){chooseWorkspaceDesign(target.dataset.id);return}
   if(target.dataset.action==='install'){await installRelay();return}
   if(target.dataset.action==='preview-login'&&typeof globalThis.relayPreview==='function'){
     try{await api('/api/login',{login:target.dataset.id,password:'relay-preview'});viewVersion++;await refresh(true)}catch(error){notify(error.message)}
@@ -1007,6 +1149,16 @@ document.addEventListener('click',async event=>{
   try{
     switch(action){
       case 'page':setPage(id);break;
+      case 'open-review':openReview(id);break;
+      case 'review-job-record':if(inOffice()&&job&&modalKind==='review-case'){
+        const reviewId=modalId;
+        jobDetail(job);
+        modal.querySelector('.panelhead')?.insertAdjacentHTML('beforeend',button('Back to review','open-review',reviewId,'link'));
+      }break;
+      case 'driver-prepare':if(!inOffice()){
+        target.disabled=true;
+        try{await prepareDriver(job)}finally{target.disabled=false}
+      }break;
       case 'review-bell':
       case 'review-open':if(inOffice()){
         attentionFilter=action==='review-bell'&&owner()&&reviewAlertItems().length?'escalated':'open';
@@ -1068,13 +1220,12 @@ document.addEventListener('click',async event=>{
       case 'clock-out':
         stopLiveTracking();stopGPS();await act('clock-out');notify('Clocked off.');
         break;
-      case 'review-shift-flag':if(inOffice()){
-        show('review-work-flag',id,'Review work record',form('review-work-flag',hide('id',id)+area('Review outcome','note','',500,true),'Save review'));
-      }break;
+      case 'review-shift-flag':if(inOffice())openReview('work:'+id);break;
       case 'report-incident':if(!inOffice())reportIncident();break;
       case 'attach-incident-fix':if(!inOffice()&&data.shift&&modalKind==='incident')await attachIncidentFix();break;
       case 'incident-ack':if(inOffice()){
         await act('acknowledge-incident',{id});
+        if(modalKind==='review-case')openReview(modalId);
         notify('Report acknowledged. The driver can see your response.');
       }break;
       case 'incident-resolve':if(inOffice())resolveIncident(id);break;
@@ -1151,9 +1302,9 @@ document.addEventListener('submit',async event=>{
       await refresh(true);
       return;
     }
-    for(const key of ['flag','mute','confirmation','photo','acknowledged'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
+    for(const key of ['flag','mute','confirmation','photo','acknowledged','withoutReply'])if(element.querySelector('[name="'+key+'"]'))values[key]=values[key]==='on';
     if(kind==='staff')values.active=values.active==='yes';
-    if(['job','step','update-issue','resolve','undo-issue'].includes(kind))values.revision=Number(values.revision);
+    if(['job','step','update-issue','resolve','undo-issue','review-decision'].includes(kind))values.revision=Number(values.revision);
     if(kind==='photo'){
       const file=values.image;
       if(!file?.size||file.size>3*1024*1024)throw new Error('Choose a photo up to 3 MB.');
@@ -1167,13 +1318,23 @@ document.addEventListener('submit',async event=>{
       if(kind==='step'&&job.step===2)publishLiveFix();
     }
     else if(['update-issue','resolve','undo-issue'].includes(kind))attentionHistory(jobById(values.id));
+    else if(['review-question','review-reply','review-decision'].includes(kind))openReview(values.id);
     else if(kind==='send'){
       const log=root.querySelector('#message-log');
       if(log)log.scrollTop=log.scrollHeight;
       root.querySelector('[name="message"]')?.focus();
     }else closeModal();
-    notify(({job:'Job saved.',staff:'Account saved.',step:'Status saved.',check:'Check-in saved.',photo:'Photo uploaded.',send:'Message sent.',override:'Pickup override saved.','update-issue':'Issue updated.',resolve:'Issue resolved.','undo-issue':'Previous issue state restored.','review-work-flag':'Review saved.','escalate-review':'Escalated to the owner.','report-incident':'Report sent. Keep Relay open for the office response.','resolve-incident':'Incident report resolved.'})[kind]);
-  }catch(error){feedback.textContent=error.message}
+    notify(({job:'Job saved.',staff:'Account saved.',step:'Status saved.',check:'Check-in saved.',photo:'Photo uploaded.',send:'Message sent.',override:'Pickup override saved.','update-issue':'Issue updated.',resolve:'Issue resolved.','undo-issue':'Previous issue state restored.','review-question':'Question sent to the driver.','review-reply':'Response sent to the office.','review-decision':'Decision saved and review closed.','escalate-review':'Escalated to the owner.','report-incident':'Report sent. Keep Relay open for the office response.','resolve-incident':'Incident report resolved.'})[kind]);
+  }catch(error){
+    if(kind==='step'&&error.status===409&&/Clock on or confirm|Share a current location/.test(error.message)){
+      await refresh(true);
+      const job=jobById(values.id);
+      if(job&&job.step===Number(values.from)){
+        step(job,values.location);
+        modal.querySelector('.save-feedback').textContent=error.message;
+      }else feedback.textContent=error.message;
+    }else feedback.textContent=error.message;
+  }
   finally{submit.disabled=false}
 });
 root.addEventListener('input',event=>{
