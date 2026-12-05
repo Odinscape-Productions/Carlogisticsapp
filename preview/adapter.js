@@ -81,6 +81,7 @@
     }
     requireThat(current,'Please sign in.',401);
     if(path==='/api/state'){
+      if(reviewClock(workspace,Date.now()).changed)persist(workspace);
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
       const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()-120000,sharing:false}};
       return {...viewFor({...workspace,livePositions:{...sample,...workspace.livePositions}},current,presence),previewOnly:true,pushKey:null};
@@ -116,6 +117,7 @@
       return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
+    if(['job','step','escalate-review','review-work-flag'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
     if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
     else if(input.action==='photo'){
       const job=allowedJob(workspace,current,input.id);
