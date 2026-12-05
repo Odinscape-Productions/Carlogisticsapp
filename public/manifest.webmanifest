@@ -7,8 +7,10 @@
   "display": "standalone",
   "background_color": "#f2f5f9",
   "theme_color": "#112945",
+  "shortcuts": [{"name":"Review queue","url":"/?screen=attention","icons":[{"src":"/relay-192.png","sizes":"192x192"}]}],
   "icons": [
     {"src":"/relay-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
     {"src":"/relay-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
   ]
 }
+
