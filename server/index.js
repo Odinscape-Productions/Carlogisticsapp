@@ -3,8 +3,11 @@ import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from
 import { dirname, extname, join } from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, requireThat, STALE, text, viewFor } from './domain.js';
+import { activityAccount, activityBatch, activityDay, activityFilters, activityPageSize, activityTypes, identifyActivity, staffRecords } from './activity.js';
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
@@ -89,6 +92,10 @@ export function makeRelay(options){
     CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, job TEXT NOT NULL, type TEXT NOT NULL, bytes BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS service_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS push_devices(endpoint TEXT PRIMARY KEY, actor TEXT NOT NULL, token TEXT NOT NULL, subscription TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, actorId TEXT NOT NULL, user TEXT NOT NULL, event TEXT NOT NULL, subject TEXT NOT NULL, targetId TEXT NOT NULL, at INTEGER NOT NULL, day TEXT NOT NULL, detail TEXT);
+    CREATE INDEX IF NOT EXISTS activity_actor ON activity(actorId,id);
+    CREATE INDEX IF NOT EXISTS activity_target ON activity(targetId,id);
+    CREATE INDEX IF NOT EXISTS activity_day ON activity(day,id);
   `);
   const load=db.prepare('SELECT json FROM workspace WHERE id=1');
   const save=db.prepare('UPDATE workspace SET json=? WHERE id=1');
@@ -100,6 +107,12 @@ export function makeRelay(options){
   }
   let liveFleet={};
   const state=()=>({...JSON.parse(load.get().json),livePositions:{...liveFleet}});
+  const activityFields='id,actorId,user,event,subject,targetId,at,detail';
+  const insertActivity=db.prepare('INSERT INTO activity(actorId,user,event,subject,targetId,at,day,detail) VALUES(?,?,?,?,?,?,?,?)');
+  const recentActivity=db.prepare('SELECT '+activityFields+' FROM activity ORDER BY id DESC LIMIT 100');
+  const staffActivity=db.prepare('SELECT '+activityFields+' FROM activity WHERE actorId=? OR targetId=? ORDER BY id DESC');
+  const activityRow=({detail,...item})=>({...item,...(detail?{detail:JSON.parse(detail)}:{})});
+  const photoFile=db.prepare('SELECT type,bytes FROM photos WHERE id=? AND job=?');
   const readKeys=db.prepare("SELECT value FROM service_settings WHERE key='push-keys'");
   db.prepare("INSERT OR IGNORE INTO service_settings VALUES('push-keys', ?)").run(JSON.stringify(newKeys()));
   const keys=JSON.parse(readKeys.get().value);
@@ -122,12 +135,47 @@ export function makeRelay(options){
     try{
       const workspace=state();
       const result=fn(workspace);
-      const {livePositions,...persisted}=workspace;
+      const {livePositions,audit=[],...persisted}=workspace;
+      for(const raw of audit.toReversed()){
+        const item=identifyActivity(workspace.users,raw);
+        insertActivity.run(item.actorId||'',item.user,item.event,item.subject||'',item.targetId||'',item.at,activityDay(item.at),item.detail?JSON.stringify(item.detail):null);
+      }
       save.run(JSON.stringify(persisted));
       db.exec('COMMIT');
       liveFleet=livePositions;
       return result;
     }catch(error){db.exec('ROLLBACK');throw error}
+  }
+  if(state().audit)update(()=>{});
+
+  function queryActivity(workspace,query){
+    const conditions=[],params=[];
+    function where(sql,...values){conditions.push(sql);params.push(...values)}
+    if(query.staff)where('(actorId=? OR targetId=?)',query.staff,query.staff);
+    if(query.from)where('day>=?',query.from);
+    if(query.to)where('day<=?',query.to);
+    if(query.before)where('id<?',query.before);
+    if(query.kind==='other')where('event NOT IN (?,?,?,?)',...Object.values(activityTypes));
+    else if(query.kind)where('event=?',activityTypes[query.kind]);
+    const hidden=workspace.users.filter(member=>member.activityHidden).map(member=>member.id);
+    if(!query.includeHidden&&hidden.length){
+      const ids=JSON.stringify(hidden);
+      where('actorId NOT IN (SELECT value FROM json_each(?)) AND targetId NOT IN (SELECT value FROM json_each(?))',ids,ids);
+    }
+    const sql='SELECT '+activityFields+' FROM activity'+(conditions.length?' WHERE '+conditions.join(' AND '):'')+' ORDER BY id DESC LIMIT ?';
+    return activityBatch(db.prepare(sql).all(...params,activityPageSize+1).map(activityRow));
+  }
+
+  function* exportStaff(report){
+    yield '{\n  "records": '+JSON.stringify(report,null,2)+',\n  "photoFiles": [';
+    let separator='';
+    for(const photo of report.photos){
+      const file=photoFile.get(photo.id,photo.jobId);
+      if(!file)continue;
+      yield separator+JSON.stringify({id:photo.id,jobId:photo.jobId,type:file.type,base64:Buffer.from(file.bytes).toString('base64')});
+      separator=',\n';
+    }
+    yield ']\n}\n';
   }
   function actorFor(workspace,token){
     const session=db.prepare('SELECT actor FROM sessions WHERE token=? AND expires>?').get(token,Date.now());
@@ -168,7 +216,7 @@ export function makeRelay(options){
       if(!fields.active||password||current.role!==fields.role)db.prepare('DELETE FROM push_devices WHERE actor=?').run(current.id);
       Object.assign(current,fields);
     }else workspace.users.push({id:randomUUID(),...fields});
-    logEvent(workspace,actor,!fields.active?'Disabled staff access':current?'Edited staff account':'Created staff account',name);
+    logEvent(workspace,actor,!fields.active?'Disabled staff access':current?'Edited staff account':'Created staff account',name,Date.now(),{targetId:current?.id||workspace.users.at(-1).id});
   }
   const listener=async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -178,7 +226,7 @@ export function makeRelay(options){
     res.setHeader('Permissions-Policy','geolocation=(self), camera=(self)');
     res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
     try{
-      const route=new URL(req.url,'http://relay.invalid').pathname;
+      const url=new URL(req.url,'http://relay.invalid'),route=url.pathname;
       if(req.method==='GET'&&assets.has(route)){
         const file=assets.get(route);
         res.writeHead(200,{'Content-Type':assetTypes[extname(file)]});
@@ -224,13 +272,29 @@ export function makeRelay(options){
         response(res,200,{ok:true},{'Set-Cookie':cookie('',0)});return;
       }
       if(req.method==='GET'&&route==='/api/state'){
-        const workspace=state();
-        response(res,200,{...viewFor(workspace,actorFor(workspace,token),presence()),pushKey:secure?keys.publicKey:null});return;
+        const workspace=state(),actor=actorFor(workspace,token);
+        if(actor.role==='owner')workspace.audit=recentActivity.all().map(activityRow);
+        response(res,200,{...viewFor(workspace,actor,presence()),pushKey:secure?keys.publicKey:null});return;
+      }
+      if(req.method==='GET'&&route==='/api/activity'){
+        const workspace=state(),actor=actorFor(workspace,token);
+        requireThat(actor.role==='owner','Owner access required.',403);
+        const filters=activityFilters(url.searchParams);
+        if(filters.staff)activityAccount(workspace,actor,filters.staff);
+        response(res,200,queryActivity(workspace,filters));return;
+      }
+      if(req.method==='GET'&&route==='/api/staff-export'){
+        const workspace=state(),actor=actorFor(workspace,token);
+        const member=activityAccount(workspace,actor,url.searchParams.get('staff'));
+        const report=staffRecords(workspace,member,staffActivity.all(member.id,member.id).map(activityRow),presence()[member.id]?.last);
+        const filename='relay-staff-'+member.login.replace(/[^a-z0-9._-]/gi,'-')+'.json';
+        res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="'+filename+'"'});
+        await pipeline(Readable.from(exportStaff(report)),res);return;
       }
       if(req.method==='GET'&&/^\/api\/route\/RL-\d+$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
         const job=allowedJob(workspace,actor,route.split('/').at(-1));
-        response(res,200,{points:job.trip?.points||[]});return;
+        response(res,200,{points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))});return;
       }
       if(req.method==='GET'&&/^\/api\/photo\/[a-f0-9-]{36}$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -273,9 +337,10 @@ export function makeRelay(options){
             const file=fileBytes(input.data);
             const id=randomUUID();
             db.prepare('INSERT INTO photos VALUES(?,?,?,?)').run(id,job.id,file.type,file.bytes);
-            job.photos.push({id,stage:input.stage,at:Date.now(),extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
-            clearCompletedWarning(workspace,job,actor,actor,Date.now());
-            logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id);
+            const at=Date.now();
+            job.photos.push({id,stage:input.stage,at,actorId:actor.id,extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
+            clearCompletedWarning(workspace,job,actor,actor,at);
+            logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id,at,{detail:{photoId:id}});
             return;
           }
           const affected=workspace.jobs.find(job=>job.id===input.id);
