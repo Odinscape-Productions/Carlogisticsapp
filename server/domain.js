@@ -525,6 +525,7 @@ export function applyAction(state,user,input,now=Date.now()){
         warnPickup(state,job,user,now,false,'Delivery started before the collection checklist was complete.');
       }
       job.step++;
+      if(job.step===4)job.completion={driver:user.id,at:now};
       if(!shift)workFlag(state,user,stages[job.step]+' recorded while clocked off',now,job.id);
       if(readiness==='location'&&job.step>=2){
         const kind='Location sharing unavailable at collection or departure';
