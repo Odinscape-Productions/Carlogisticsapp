@@ -211,8 +211,9 @@ export function reviewItems(state,now,includeOverdue=true){
       const started=history.findLast(event=>event.kind!=='Undid issue change'&&!(event.before.issue||event.before.warning)&&(event.after.issue||event.after.warning));
       // Undo restores the original case and its history.
       const id='job:'+job.id+':'+(started?.revision||0);
+      const description=open?[...new Set([job.issue,job.warning?.text].filter(Boolean))].join(' · '):latest?.before.issue||latest?.before.warning?.text;
       items.push({id,type:'job',title:job.car,jobId:job.id,staffId:job.driver,
-        description:job.issue||job.warning?.text||latest?.before.issue||latest?.before.warning?.text,
+        description,warningAt:job.warning?.at,
         at:started?.at||job.warning?.at||latest?.at,resolved:!open,by:open?'':latest?.by,note:open?'':latest?.note,resolvedAt:open?null:latest?.at});
     }
     const request=state.threads?.[job.id]?.officeRequest;
