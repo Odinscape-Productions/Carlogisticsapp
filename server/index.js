@@ -11,14 +11,14 @@ import { activityAccount, activityBatch, activityDay, activityFilters, activityP
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
-const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
+const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
 const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
 const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
 const jsonLimit=photoLimit*4/3+4096;
 const sessionCookie='relay_session';
 const reviewActions=new Set(['job','step','clock-out','site','check','report-incident','escalate','escalate-review','review-work-flag','undo-issue']);
-const deadlineActions=new Set(['job','step','escalate-review','review-work-flag']);
+const deadlineActions=new Set(['job','step','escalate-review','review-work-flag','review-question','review-decision']);
 const digest=value=>createHash('sha256').update(value).digest('hex');
 
 function hashPassword(password){
