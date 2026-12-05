@@ -6,7 +6,8 @@ import { runInNewContext } from 'node:vm';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
-const previewSource='{\n'+domain+'\n'+read('../preview/adapter.js')+'\n}\n'+read('../public/app.js');
+const map=read('../public/fleet-map.js').replace(/^export /gm,'');
+const previewSource='{\n'+domain+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
 
 function browser(storage,{notification='default',locationDenied=false}={}){
@@ -33,7 +34,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
     isSecureContext:true,location:{href:'https://example.test/relay/',search:'',protocol:'https:'},
     URL,URLSearchParams,crypto:{randomUUID},matchMedia:()=>({matches:false}),
     structuredClone,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
-    setInterval(){},setTimeout(){},clearTimeout(){}
+    setInterval(){},clearInterval(){},setTimeout(){},clearTimeout(){}
   });
   return {
     client,notices,toast,

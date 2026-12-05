@@ -49,13 +49,19 @@
       liveSites.clear();actorId=actor.id;logEvent(workspace,actor,'Signed in');persist(workspace);return {ok:true};
     }
     if(path==='/api/logout'){
-      if(current){logEvent(workspace,current,'Signed out');delete workspace.presence[current.id];persist(workspace)}
+      if(current){
+        logEvent(workspace,current,'Signed out');
+        delete workspace.presence[current.id];
+        if(workspace.livePositions?.[current.id])delete workspace.livePositions[current.id];
+        persist(workspace);
+      }
       liveSites.clear();actorId='';return {ok:true};
     }
     requireThat(current,'Please sign in.',401);
     if(path==='/api/state'){
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
-      return {...viewFor(workspace,current,presence),previewOnly:true,pushKey:null};
+      const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()}};
+      return {...viewFor({...workspace,livePositions:{...sample,...workspace.livePositions}},current,presence),previewOnly:true,pushKey:null};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};

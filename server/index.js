@@ -8,7 +8,7 @@ import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, of
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
-const assets=new Map([['/','index.html'],...['app.js','app.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
+const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
 const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
 const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
@@ -98,7 +98,8 @@ export function makeRelay(options){
     requireThat(!options.demo||(options.demoPassword?.length>=12&&options.ownerPassword!==options.demoPassword&&!['office','driver','taylor'].includes(options.ownerLogin)),'The demo requires a separate password at least 12 characters long and a unique owner login.');
     db.prepare('INSERT INTO workspace VALUES(1,?)').run(JSON.stringify(initialData(options)));
   }
-  const state=()=>JSON.parse(load.get().json);
+  let liveFleet={};
+  const state=()=>({...JSON.parse(load.get().json),livePositions:{...liveFleet}});
   const readKeys=db.prepare("SELECT value FROM service_settings WHERE key='push-keys'");
   db.prepare("INSERT OR IGNORE INTO service_settings VALUES('push-keys', ?)").run(JSON.stringify(newKeys()));
   const keys=JSON.parse(readKeys.get().value);
@@ -121,8 +122,10 @@ export function makeRelay(options){
     try{
       const workspace=state();
       const result=fn(workspace);
-      save.run(JSON.stringify(workspace));
+      const {livePositions,...persisted}=workspace;
+      save.run(JSON.stringify(persisted));
       db.exec('COMMIT');
+      liveFleet=livePositions;
       return result;
     }catch(error){db.exec('ROLLBACK');throw error}
   }
@@ -173,7 +176,7 @@ export function makeRelay(options){
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('Permissions-Policy','geolocation=(self), camera=(self)');
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
     try{
       const route=new URL(req.url,'http://relay.invalid').pathname;
       if(req.method==='GET'&&assets.has(route)){
@@ -210,6 +213,7 @@ export function makeRelay(options){
       if(req.method==='POST'&&route==='/api/logout'){
         try{
           const actor=actorFor(state(),token);
+          delete liveFleet[actor.id];
           update(workspace=>logEvent(workspace,actor,'Signed out'));
         }catch(error){if(error.status!==401)throw error}
         db.prepare('DELETE FROM sessions WHERE token=?').run(token);
@@ -235,6 +239,12 @@ export function makeRelay(options){
       if(req.method==='POST'&&route==='/api/action'){
         const input=await readBody(req);
         requireThat(input&&typeof input==='object'&&!Array.isArray(input),'Invalid request.');
+        if(input.action==='live-position'||input.action==='live-stop'){
+          const workspace=state(),actor=actorFor(workspace,token);
+          applyAction(workspace,actor,input);
+          liveFleet=workspace.livePositions;
+          response(res,200,{ok:true});return;
+        }
         if(input.action==='push-subscribe'||input.action==='push-unsubscribe'){
           const actor=actorFor(state(),token);
           requireThat(secure,'Push notifications require HTTPS.',400);

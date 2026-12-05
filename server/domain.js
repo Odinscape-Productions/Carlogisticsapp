@@ -4,6 +4,8 @@ export const stages=['Assigned','On way to collect','Collected','In transit','De
 export const office = user => user.role !== 'driver';
 export const mayManage = user => ['owner','admin'].includes(user.role);
 export const STALE = 5 * 60_000;
+export const LIVE_FIX_AGE=75_000;
+export const LIVE_FIX_EXPIRY=15*60_000;
 const checkIns=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
 
 export function requireThat(value,message,status=400){
@@ -167,9 +169,61 @@ export function editJob(state,user,input,now){
   logEvent(state,user,'Created job',job.id,now);
   return {kind:'delivery',recipients:[driver]};
 }
+function liveFix(input){
+  requireThat(input&&Number.isFinite(input.lat)&&Math.abs(input.lat)<=90&&Number.isFinite(input.lon)&&Math.abs(input.lon)<=180&&Number.isFinite(input.accuracy)&&input.accuracy>=0&&input.accuracy<=2000,'A reliable location fix is unavailable.');
+  return {lat:input.lat,lon:input.lon,accuracy:Math.ceil(input.accuracy)};
+}
+function fleetAction(state,user,input,now){
+  const positions=state.livePositions??={};
+  for(const [driver,fix] of Object.entries(positions))if(now-fix.at>=LIVE_FIX_EXPIRY)delete positions[driver];
+  const incidents=state.incidents??=[];
+  const isDriver=!office(user);
+  switch(input.action){
+    case 'live-position':{
+      requireThat(isDriver,'Only drivers can share a live location.',403);
+      const tab=text(input.tab,80);
+      requireThat(tab,'A driver session is required.');
+      const point=liveFix(input.fix);
+      positions[user.id]={...point,at:now,tab};
+      return;
+    }
+    case 'live-stop':
+      requireThat(isDriver,'Only drivers can stop their own location sharing.',403);
+      if(positions[user.id]?.tab===input.tab)delete positions[user.id];
+      return;
+    case 'report-incident':{
+      requireThat(isDriver,'Only drivers can send incident reports.',403);
+      const kind=input.kind,details=text(input.details,700),where=text(input.where,300);
+      requireThat(['Breakdown','Stranded','Other urgent help'].includes(kind),'Choose the type of help you need.');
+      requireThat(!incidents.some(incident=>incident.driver===user.id&&incident.status!=='resolved'),'The office already has an open report for you.',409);
+      const job=input.jobId?allowedJob(state,user,input.jobId):null;
+      const last=positions[user.id];
+      const fix=input.fix?{...liveFix(input.fix),at:now}:last&&now-last.at<LIVE_FIX_AGE?{lat:last.lat,lon:last.lon,accuracy:last.accuracy,at:last.at}:null;
+      state.nextIncident??=1;
+      const item={id:'INC-'+state.nextIncident++,driver:user.id,kind,details,where,fix,jobId:job?.id||'',status:'open',at:now};
+      incidents.unshift(item);
+      logEvent(state,user,'Reported '+kind.toLowerCase(),item.id,now);
+      return {kind:'incident',recipients:state.users.filter(person=>person.active&&office(person)).map(person=>person.id)};
+    }
+    case 'acknowledge-incident':
+    case 'resolve-incident':{
+      requireThat(!isDriver,'Office access required.',403);
+      const item=incidents.find(incident=>incident.id===input.id);
+      requireThat(item,'Incident unavailable.',404);
+      const resolving=input.action==='resolve-incident';
+      requireThat(resolving?item.status==='acknowledged':item.status==='open','The incident status has already changed.',409);
+      item.status=resolving?'resolved':'acknowledged';
+      const history=item.history??=[];
+      history.push({status:item.status,by:user.name,note:text(input.note,700),at:now});
+      logEvent(state,user,resolving?'Resolved incident':'Acknowledged incident',item.id,now);
+      return {kind:'incident-response',recipients:[item.driver]};
+    }
+  }
+}
 export function applyAction(state,user,input,now=Date.now()){
   requireThat(input&&typeof input==='object','Invalid request.');
   const action=input.action;
+  if(['live-position','live-stop','report-incident','acknowledge-incident','resolve-incident'].includes(action))return fleetAction(state,user,input,now);
   if(action==='job')return editJob(state,user,input,now);
   if(action==='read-job-update'){
     requireThat(!office(user),'Driver access required.',403);
@@ -320,6 +374,11 @@ export function viewFor(state,user,presence,now=Date.now()){
     threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))),
     read:state.read[user.id]||{},
     jobUpdates:office(user)?[]:(state.jobUpdates?.[user.id]||[]).filter(update=>update.kind==='reassigned'||allowed.has(update.jobId)),
+    livePositions:office(user)?Object.fromEntries(Object.entries(state.livePositions||{})
+      .filter(([id,fix])=>now-fix.at<LIVE_FIX_EXPIRY&&state.users.some(person=>person.id===id&&person.active&&person.role==='driver'))
+      .map(([id,{tab,...fix}])=>[id,{...fix,fresh:now-fix.at<LIVE_FIX_AGE}])):{},
+    incidents:(state.incidents||[]).filter(item=>office(user)||item.driver===user.id).slice(0,100),
     audit:user.role==='owner'?state.audit.slice(0,100):[]
   };
 }
+

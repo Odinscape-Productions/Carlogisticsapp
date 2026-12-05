@@ -80,6 +80,16 @@ a { color:#124c9f }
 .event { padding:11px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px }
 .event:last-child { border-bottom:0 }
 .attention-row { display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid var(--line) }
+.driver-safety { padding:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px }
+.danger { font:inherit;font-weight:700;border:1px solid #a31f30;border-radius:8px;background:#a31f30;color:white;padding:8px 12px;min-height:44px;cursor:pointer }
+.danger:hover { background:#891929 }
+.incident-banner:not(:empty) { color:#751b29;background:#fff0f2;border-color:#e5b9c1 }
+.fleet-layout { margin-top:14px;align-items:start }
+.fleet-map { display:block;width:100%;height:clamp(295px,47vh,520px);background:#edf2f5 }
+.map-footer,.map-controls { padding:9px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap }
+.map-footer a { color:#304655;font-size:.8rem }
+.fleet-list { margin:0;list-style:none }
+.fleet-list .event { justify-content:space-between;align-items:center }
 .attention-row p { margin:5px 0 }
 .attention-row .actions { flex:none }
 .attention-panel select { max-width:100%;margin-inline-start:5px;padding:7px 10px;color:var(--ink);background:#fff;border:1px solid #b9c9db;border-radius:8px }
@@ -221,3 +231,4 @@ dialog .panelhead { padding:0 0 6px;min-height:40px }
 .job-changes p { margin:4px 0 0 }
 .job-changes small { display:inline-block;min-width:60px }
 @media(max-width:460px){.job-addresses{grid-template-columns:1fr}.driver-app .side .nav{padding-inline:6px;gap:5px}}
+

@@ -130,6 +130,36 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await request(photo,undefined,otherDriver)).status,404);
   assert.equal((await request(photo)).status,401);
 
+  const gps={lat:53.5123,lon:-1.1321,accuracy:13};
+  assert.equal((await action(office,'live-position',{tab:'office-tab',fix:gps})).status,403);
+  assert.equal((await action(driver,'live-position',{tab:'driver-tab',fix:{...gps,accuracy:5000}})).status,400);
+  assert.equal((await action(driver,'live-position',{tab:'driver-tab',fix:gps})).status,200);
+  const live=(await state(office)).body.livePositions.jamie;
+  assert.equal(live.lat,gps.lat);
+  assert.equal(live.fresh,true);
+  assert.equal(live.tab,undefined);
+  assert.equal((await state(owner)).body.livePositions.jamie.lon,gps.lon);
+  assert.deepEqual((await state(otherDriver)).body.livePositions,{});
+  assert.equal((await action(driver,'live-stop',{tab:'different-tab'})).status,200);
+  assert.ok((await state(office)).body.livePositions.jamie);
+
+  assert.equal((await action(driver,'report-incident',{kind:'Breakdown',where:'Near the service area',details:'Need recovery',jobId:'RL-1043'})).status,404);
+  assert.equal((await action(driver,'report-incident',{kind:'Breakdown',where:'Near the service area',details:'Need recovery',jobId:id})).status,200);
+  assert.deepEqual(delivered.at(-1).payload,{kind:'incident'});
+  const incident=(await state(office)).body.incidents[0];
+  assert.equal(incident.fix.lat,gps.lat);
+  assert.equal((await state(otherDriver)).body.incidents.length,0);
+  assert.equal((await action(driver,'report-incident',{kind:'Stranded'})).status,409);
+  assert.equal((await action(driver,'live-stop',{tab:'driver-tab'})).status,200);
+  assert.equal((await state(owner)).body.livePositions.jamie,undefined);
+  assert.equal((await action(driver,'resolve-incident',{id:incident.id})).status,403);
+  assert.equal((await action(office,'acknowledge-incident',{id:incident.id})).status,200);
+  assert.deepEqual(delivered.at(-1).payload,{kind:'incident-response'});
+  assert.equal((await action(owner,'resolve-incident',{id:incident.id,note:'Recovery arranged'})).status,200);
+  assert.equal((await state(driver)).body.incidents[0].history[1].note,'Recovery arranged');
+  assert.equal((await action(otherDriver,'report-incident',{kind:'Stranded',where:'Near the depot'})).status,200);
+  assert.equal((await state(office)).body.incidents[0].fix,null);
+
   const staff={id:'jamie',name:'Jamie Cole',role:'driver',login:'driver',active:false};
   assert.equal((await action(office,'staff',staff)).status,403);
   assert.equal((await action(owner,'staff',staff)).status,200);
@@ -168,3 +198,4 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await action(owner,'undo-issue',{id:issueJob,revision:4})).status,200);
   assert.equal((await viewIssue(owner)).issue,edit.issue);
 });
+

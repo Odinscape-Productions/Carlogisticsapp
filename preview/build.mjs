@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const domain=read('../server/domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
-const app=read('../public/app.js').replace("if(data)fetch('/api/action'", "if(data&&!globalThis.relayPreview)fetch('/api/action'");
+const map=read('../public/fleet-map.js').replace(/^export /gm,'');
+const app=read('../public/app.js').replace(/^import .*\n/,'').replace("if(data)fetch('/api/action'", "if(data&&!globalThis.relayPreview)fetch('/api/action'");
 const css=read('../public/app.css');
 const shell=read('../public/index.html')
   .replace('<title>Relay Dispatch</title>','<title>Relay Dispatch Interactive Preview</title>')
@@ -10,5 +11,6 @@ const shell=read('../public/index.html')
   .replace('/manifest.webmanifest','preview.webmanifest')
   .replace('<link rel="stylesheet" href="/app.css">',()=>'<style>\n'+css+'\n</style>')
   .replace('<script type="module" src="/app.js"></script>',()=>
-    '<script type="module">\n{\n'+domain+'\n'+read('adapter.js')+'\n}\n'+app+'\n</script>');
+    '<script type="module">\n{\n'+domain+'\n'+read('adapter.js')+'\n}\n'+map+'\n'+app+'\n</script>');
 writeFileSync(new URL('../index.html',import.meta.url),shell);
+

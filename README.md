@@ -38,6 +38,13 @@ The same container can run on another Node/Docker host with a persistent writabl
 
 In **Updates**, drivers can see what changed, including the previous and new address, time or instructions. Editing without changes produces no alert. Assigned drivers with device notifications enabled get an alert without client details on the lock screen. Drivers can mark each update as read. An assignment removed from a driver shows a reassignment notice and stops sharing the job details.
 
+### Live driver map and incidents
+
+- A driver starts **Share live location** on **My deliveries** while parked and can stop it at any time. Relay requests a fix about every 25 seconds while the page is visible. Only office and owner accounts see the fleet. Ordinary live fixes are kept in server memory, with one fix per driver. The map marks a fix as last known after 75 seconds and removes it from view after 15 minutes.
+- Use **Breakdown or stranded** to alert dispatch. A driver can attach GPS, use a fresh shared fix, or enter a road, junction or landmark with no GPS. Check for confirmation that the report was sent. Office and owner see who needs help and can acknowledge and resolve the report. The driver sees the response. Location included in an incident stays with that report.
+- The public preview uses fictional positions and local reports. Use a Driver tab and an Office or Owner tab in the same browser to try the flow. The hosted build provides real cross-device location and push.
+- Map tiles are supplied by OpenStreetMap. The browser requests tiles for the viewed area. Driver and incident data are drawn locally over the tiles. Follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when hosting.
+
 ### Issues and resolution history
 
 **Need attention** has Open and Resolved views. Use **View history** to see the previous and new issue states, who made the change, and any notes. When resolving an issue, use **What was done?** to record the fix. The owner can undo the latest edit or resolution by choosing **Undo last change**. Undo restores the previous issue state and appears in the history alongside the original change. Newer changes, job status updates, check-ins and photos are protected from accidental overwrite.
