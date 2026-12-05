@@ -97,7 +97,15 @@ a { color:#124c9f }
 .driver-safety { padding:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px }
 .danger { font:inherit;font-weight:700;border:1px solid #a31f30;border-radius:8px;background:#a31f30;color:white;padding:8px 12px;min-height:44px;cursor:pointer }
 .danger:hover { background:#891929 }
-.incident-banner:not(:empty) { color:#751b29;background:#fff0f2;border-color:#e5b9c1 }
+.review-bell { position:relative;display:grid;place-items:center;min-width:44px;min-height:44px;padding:5px 7px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:1rem }
+.review-bell:hover { background:#eef4fb }
+#review-count { position:absolute;right:-5px;top:-5px;min-width:18px;height:18px;padding:0 3px;border-radius:100px;background:#a31f30;color:#fff;font-size:.68rem;font-weight:750;line-height:18px }
+.review-bar,.review-bar>div { display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap }
+.review-bar { justify-content:space-between;margin-bottom:13px;padding:6px 11px;background:#fff;border:1px solid var(--line);border-radius:10px;min-height:48px }
+.review-bar .link { min-height:34px }
+.review-escalation { margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff6e4;color:#624100 }
+.attention-panel .attention-row .actions { max-width:44%;justify-content:flex-end }
+@media(max-width:520px){.attention-panel .attention-row .actions{max-width:none;justify-content:flex-start}}
 .fleet-layout { margin-top:14px;align-items:start }
 #fleet-incidents .panelbody { max-height:18rem;overflow:auto }
 .fleet-map { display:block;width:100%;height:clamp(295px,47vh,520px);background:#edf2f5;touch-action:none;cursor:grab;outline-offset:-3px }
