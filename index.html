@@ -1861,7 +1861,8 @@ function openReview(id){
     const pending=discussion?.messages.at(-1)?.side==='office';
     close='<section class="review-case-section"><h3>Record a decision</h3>'+(requiresAck?'<p class="muted">Acknowledge the incident before closing it.</p>':form('review-decision',hide('id',id)+hide('revision',newestAttention(job||{})?.revision||0)+
       '<label>Outcome<select name="outcome" required><option value="">Choose an outcome</option>'+(data.reviewDecisions||[]).map(outcome=>'<option>'+esc(outcome)+'</option>').join('')+'</select></label>'+
-      area(pending?'Reason for closing without a reply':'Evidence and reasoning','note','',700,true)+(pending?check('Close before the driver replies','withoutReply',false):''),'Save decision'))+'</section>';
+      '<label><span id="review-reason-label">'+(pending?'Reason for closing without a reply':'Evidence and reasoning')+'</span><textarea name="note" rows="2" maxlength="700" required></textarea></label>'+
+      '<label class="choice" id="review-without-reply"'+(pending?'':' hidden')+'><input type="checkbox" name="withoutReply"'+(pending?'':' disabled')+'>Close before the driver replies</label>','Save decision'))+'</section>';
   }else if(discussion.closed)close='<p class="muted">This review is closed.</p>';
   show('review-case',id,item?.title||discussion.title,'<div class="review-case">'+evidence+conversation+close+'</div>');
   if(!item)markReviewRead(discussion);
@@ -1875,6 +1876,17 @@ function syncReviewDialog(){
   }
   const status=modal.querySelector('#review-case-status'),item=inOffice()?reviewById(modalId):null;
   if(status&&item&&status.innerHTML!==reviewStatus(item))status.innerHTML=reviewStatus(item);
+  const closeWithoutReply=modal.querySelector('#review-without-reply');
+  if(closeWithoutReply){
+    const pending=discussion?.messages.at(-1)?.side==='office';
+    closeWithoutReply.hidden=!pending;
+    const checkbox=closeWithoutReply.querySelector('input');
+    checkbox.disabled=!pending;
+    if(!pending)checkbox.checked=false;
+    const label=modal.querySelector('#review-reason-label');
+    const text=pending?'Reason for closing without a reply':'Evidence and reasoning';
+    if(label.textContent!==text)label.textContent=text;
+  }
   if(discussion?.closed&&(!inOffice()||item?.resolved)&&modal.querySelector('[data-form="review-reply"], [data-form="review-decision"]'))openReview(modalId);
   if(!inOffice())markReviewRead(discussion);
 }
