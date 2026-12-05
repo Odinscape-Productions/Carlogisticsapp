@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { makeRelay } from './index.js';
-import { applyAction, viewFor } from './domain.js';
+import { applyAction, reviewClock, viewFor } from './domain.js';
 
 test('shared workspace, owner privileges, pickup exceptions and photo permissions',async t=>{
   const origin='https://relay.test';
@@ -55,9 +55,11 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   const provider=(url)=>({endpoint:url,keys:{p256dh:'B'+'a'.repeat(86),auth:'a'.repeat(22)}});
   const officeDevice='https://fcm.googleapis.com/fcm/send/office-test';
   const driverDevice='https://fcm.googleapis.com/fcm/send/driver-test';
+  const ownerDevice='https://fcm.googleapis.com/fcm/send/owner-test';
   assert.equal((await action(office,'push-subscribe',{subscription:provider('https://localhost/private')})).status,400);
   assert.equal((await action(office,'push-subscribe',{subscription:provider(officeDevice)})).status,200);
   assert.equal((await action(driver,'push-subscribe',{subscription:provider(driverDevice)})).status,200);
+  assert.equal((await action(owner,'push-subscribe',{subscription:provider(ownerDevice)})).status,200);
 
   await action(office,'presence',{tab:'office-tab-123'});
   await action(office,'availability',{available:true});
@@ -92,7 +94,9 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await action(otherDriver,'step',{id,from:0,location:'Barnsley'})).status,404);
   assert.equal((await action(driver,'step',{id,from:0,location:'Barnsley'})).status,200);
   assert.equal((await action(driver,'step',{id,from:0,location:'Barnsley'})).status,409);
+  const beforeChat=delivered.length;
   assert.equal((await action(driver,'send',{id,message:'Can you check the collection details?'})).status,200);
+  assert.equal(delivered.length,beforeChat+1);
   assert.equal(delivered.at(-1).subscription.endpoint,officeDevice);
   assert.deepEqual(delivered.at(-1).payload,{kind:'support'});
   const queued=(await state(office)).body.threads[id];
@@ -119,7 +123,17 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await state(driver)).body.jobs.find(job=>job.id===id).warning,undefined);
   await action(driver,'site',{id,lat:53.563,lon:-1.48,accuracy:8});
   assert.match((await state(office)).body.jobs.find(job=>job.id===id).warning.text,/confirmation and collection photo/);
-  assert.deepEqual(delivered.slice(-2).map(event=>event.payload.kind),['pickup','pickup']);
+  assert.deepEqual(delivered.slice(-2).map(event=>[event.subscription.endpoint,event.payload.kind]),[[officeDevice,'office-review'],[driverDevice,'pickup']]);
+  const pickupReview=(await state(office)).body.reviews.find(item=>item.jobId===id&&item.type==='job');
+  assert.equal(pickupReview.resolved,false);
+  assert.equal((await state(owner)).body.reviews.find(item=>item.id===pickupReview.id).escalation,undefined);
+  assert.equal((await action(driver,'escalate-review',{id:pickupReview.id,note:'Unauthorised'})).status,403);
+  assert.deepEqual((await state(driver)).body.reviews,[]);
+  assert.equal((await action(office,'escalate-review',{id:pickupReview.id,note:'Please review the handover exception.'})).status,200);
+  assert.deepEqual(delivered.at(-1).payload,{kind:'owner-review'});
+  assert.equal(delivered.at(-1).subscription.endpoint,ownerDevice);
+  assert.equal((await action(office,'escalate-review',{id:pickupReview.id,note:'Duplicate'})).status,409);
+  assert.equal((await state(owner)).body.reviews.find(item=>item.id===pickupReview.id).escalation.by,'Morgan Ellis');
   assert.equal((await action(office,'override',{id,scope:'job',mute:true,reason:'Test',hours:1})).status,403);
   assert.equal((await action(owner,'override',{id,scope:'job',confirmation:true,photo:true,reason:'Client exception',hours:2})).status,200);
   assert.deepEqual((await state(driver)).body.jobs.find(job=>job.id===id).outstanding,[]);
@@ -131,6 +145,7 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   const fetched=(await state(office)).body.jobs.find(job=>job.id===id);
   assert.equal(fetched.warning,undefined);
   assert.equal(fetched.issue,'');
+  assert.equal((await state(owner)).body.reviews.find(item=>item.id===pickupReview.id).resolved,true);
   const photo='/api/photo/'+fetched.photos[0].id;
   assert.equal((await request(photo,undefined,office)).status,200);
   assert.equal((await request(photo,undefined,otherDriver)).status,404);
@@ -150,8 +165,9 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.ok((await state(office)).body.livePositions.jamie);
 
   assert.equal((await action(driver,'report-incident',{kind:'Breakdown',where:'Near the service area',details:'Need recovery',jobId:'RL-1043'})).status,404);
+  const beforeIncident=delivered.length;
   assert.equal((await action(driver,'report-incident',{kind:'Breakdown',where:'Near the service area',details:'Need recovery',jobId:id})).status,200);
-  assert.deepEqual(delivered.at(-1).payload,{kind:'incident'});
+  assert.deepEqual(delivered.slice(beforeIncident).map(event=>[event.subscription.endpoint,event.payload.kind]),[[officeDevice,'office-review']]);
   const incident=(await state(office)).body.incidents[0];
   assert.equal(incident.fix.lat,gps.lat);
   assert.equal((await state(otherDriver)).body.incidents.length,0);
@@ -167,11 +183,12 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await state(office)).body.incidents[0].fix,null);
   assert.equal((await action(driver,'clock-out',{})).status,200);
   assert.equal((await action(driver,'live-position',{tab:'driver-tab',fix:gps})).status,409);
-  const flag=(await state(owner)).body.workFlags.find(item=>item.jobId===id);
+  const flag=(await state(office)).body.workFlags.find(item=>item.jobId===id);
   assert.equal(flag.kind,'Delivery unconfirmed at clock-off');
-  assert.equal((await action(office,'review-work-flag',{id:flag.id,note:'Reviewed'})).status,403);
-  assert.equal((await action(owner,'review-work-flag',{id:flag.id,note:'Confirmed with driver'})).status,200);
+  assert.equal((await action(driver,'review-work-flag',{id:flag.id,note:'Unauthorised'})).status,403);
+  assert.equal((await action(office,'review-work-flag',{id:flag.id,note:'Confirmed with driver'})).status,200);
   assert.equal((await state(driver)).body.workFlags[0].review.note,'Confirmed with driver');
+  assert.equal((await state(owner)).body.reviews.find(item=>item.recordId===flag.id).by,'Morgan Ellis');
   assert.equal((await request('/api/route/'+id,undefined,otherDriver)).status,404);
   assert.equal((await request('/api/route/'+id,undefined,office)).body.points.length,1);
 
@@ -255,5 +272,31 @@ test('overdue job records can be reviewed even if the assigned driver never cloc
   applyAction(store,owner,{action:'review-work-flag',id:flagged.id,note:'Driver confirmed a reschedule.'},after);
   assert.equal(viewFor(store,owner,{},after).workFlags.length,1);
   assert.equal(viewFor(store,driver,{},after).workFlags[0].review.note,'Driver confirmed a reschedule.');
+});
+
+test('scheduled reviews alert the office once and owner digests only occur during shifts with unresolved work',()=>{
+  const driver={id:'driver',role:'driver',name:'Driver',active:true};
+  const owner={id:'owner',role:'owner',name:'Owner',active:true};
+  const office={id:'office',role:'office',name:'Office',active:true};
+  const start=Date.UTC(2026,11,5,9),minute=60_000;
+  const at=interval=>start+interval*minute;
+  const job={id:'RL-42',driver:driver.id,step:0,workDate:'2026-12-05',pick:'09:15',due:'12:00',photos:[]};
+  const store={users:[driver,owner,office],jobs:[job],audit:[],threads:{},read:{}};
+  const tick=interval=>reviewClock(store,at(interval)).events;
+  applyAction(store,owner,{action:'clock-in'},at(0));
+  assert.deepEqual(tick(14),[]);
+  assert.deepEqual(tick(16),[{kind:'office-review',recipients:[office.id]}]);
+  assert.deepEqual(tick(17),[]);
+  assert.deepEqual(tick(30),[{kind:'owner-digest',recipients:[owner.id],count:1}]);
+  assert.equal(viewFor(store,owner,{},at(31)).reviewDigest.count,1);
+  assert.equal(viewFor(store,office,{},at(31)).reviewDigest,null);
+  assert.deepEqual(tick(31),[]);
+  assert.deepEqual(tick(60),[{kind:'owner-digest',recipients:[owner.id],count:1}]);
+  applyAction(store,office,{action:'review-work-flag',id:store.workFlags[0].id,note:'Confirmed with dispatch.'},at(61));
+  assert.equal(viewFor(store,owner,{},at(62)).reviewDigest,null);
+  assert.deepEqual(tick(90),[]);
+  applyAction(store,owner,{action:'clock-out'},at(91));
+  assert.deepEqual(tick(181),[{kind:'office-review',recipients:[office.id]}]);
+  assert.equal(viewFor(store,owner,{},at(181)).reviewDigest,null);
 });
 
