@@ -92,6 +92,13 @@ a { color:#124c9f }
 .activity-event time { font-size:.82rem;color:var(--muted);white-space:nowrap }
 .activity-error { color:#8e2634;padding:12px 0 }
 .activity-pagination { margin-top:10px }
+.pay-results { display:grid;gap:12px }
+.pay-results .stats { margin:12px 0 0 }
+.pay-filters { display:flex;gap:11px;flex-wrap:wrap;align-items:end;margin-top:0 }
+.pay-filters label { flex:1 1 150px;min-width:0 }
+.pay-filters .soft { min-height:43px }
+.pay-results table td:first-child { min-width:112px }
+.pay-results .tablewrap .link { margin-top:3px }
 @media(max-width:560px){.activity-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.activity-filters label:first-child{grid-column:1/-1}}
 .attention-row { display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid var(--line) }
 .driver-safety { padding:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px }
