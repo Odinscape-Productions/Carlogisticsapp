@@ -46,6 +46,7 @@ a { color:#124c9f }
 .soft:hover { background:#dbe9fb }
 .link { background:transparent;color:#1451a6;padding:6px 4px;text-align:left }
 .link:hover { color:#143c76;text-decoration:underline }
+.action-link { display:inline-flex;align-items:center;text-decoration:none }
 .login { min-height:100dvh;display:grid;grid-template-columns:1.15fr minmax(360px,.85fr);background:#fff }
 .hero { display:grid;align-content:space-between;min-height:620px;gap:35px;padding:clamp(32px,7vw,98px);background:radial-gradient(ellipse at 84% 68%,#264e72 0%,#112945 55%);color:#fff }
 .hero h1 { font-size:clamp(3.1rem,7.4vw,7rem);letter-spacing:-.076em;line-height:.96 }
@@ -60,7 +61,7 @@ a { color:#124c9f }
 .loginForm .form { margin-top:22px }
 .demo { margin-top:18px;padding:12px;background:#eaf1fb;border-radius:10px;color:#254c74;font-size:.87rem }
 .app { min-height:100dvh;display:grid;grid-template-columns:225px minmax(0,1fr) }
-.side { position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:25px;padding:24px 14px 20px;background:var(--navy);color:white }
+.side { position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:25px;padding:24px 14px 20px;background:var(--navy);color:white;overflow-y:auto }
 .side .brand { margin:0 0 0 2px }
 .side nav { display:grid;gap:4px }
 .side .nav { display:flex;gap:12px;align-items:center;text-align:left;background:transparent;color:#cadbeb;min-height:45px }
@@ -91,6 +92,19 @@ a { color:#124c9f }
 .panelbody:has(.event) { padding-bottom:4px }
 .event { padding:11px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:10px }
 .event:last-child { border-bottom:0 }
+.activity-tabs { margin-bottom:16px }
+.activity-tabs button[aria-pressed="true"] { background:var(--blue);border-color:var(--blue);color:#fff }
+.activity-filters { display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:12px }
+.activity-filters label { display:grid;gap:4px;font-size:.88rem;font-weight:650 }
+.activity-filters :is(input,select) { min-width:0;width:100%;min-height:44px;padding:8px;border:1px solid #b9c9db;border-radius:8px;background:#fff;color:var(--ink);font-size:1rem }
+.activity-tools { margin:10px 0 4px }
+.activity-tools .choice { min-height:44px;align-items:center }
+.activity-events { list-style:none;margin:0;padding:0 }
+.activity-event { display:flex;align-items:baseline;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere }
+.activity-event time { font-size:.82rem;color:var(--muted);white-space:nowrap }
+.activity-error { color:#8e2634;padding:12px 0 }
+.activity-pagination { margin-top:10px }
+@media(max-width:560px){.activity-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.activity-filters label:first-child{grid-column:1/-1}}
 .attention-row { display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid var(--line) }
 .driver-safety { padding:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px }
 .danger { font:inherit;font-weight:700;border:1px solid #a31f30;border-radius:8px;background:#a31f30;color:white;padding:8px 12px;min-height:44px;cursor:pointer }
@@ -276,15 +290,14 @@ function allowedJob(state,user,id){
   requireThat(job&&(office(user)||job.driver===user.id),'Job unavailable.',404);
   return job;
 }
-function logEvent(state,user,event,subject='',now=Date.now()){
-  state.audit.unshift({user:user.name,event,subject,at:now});
-  state.audit=state.audit.slice(0,500);
+function logEvent(state,user,event,subject='',now=Date.now(),details={}){
+  (state.audit??=[]).unshift({user:user.name,actorId:user.id,event,subject,at:now,...details});
 }
 function threadFor(state,job){
   return state.threads[job.id]??={owner:'',status:'open',messages:[]};
 }
 function writeMessage(state,thread,user,side,message,now){
-  thread.messages.push({id:state.nextMessage++,name:user,side,text:message,at:now});
+  thread.messages.push({id:state.nextMessage++,name:user.name,actorId:user.id,side,text:message,at:now});
 }
 function effectiveRules(job,driver,now){
   const current=rule=>rule&&rule.until>now?rule:{};
@@ -407,6 +420,7 @@ function editJob(state,user,input,now){
     const previousUpdates=state.jobUpdates?.[formerDriver];
     if(reassigned&&previousUpdates)state.jobUpdates[formerDriver]=previousUpdates.filter(item=>item.jobId!==job.id);
     if(reassigned){
+      (job.assignments??=[{driver:formerDriver}]).push({driver,at:now,by:user.id});
       addJobUpdate(state,formerDriver,job,'reassigned',user,[],now);
       addJobUpdate(state,driver,job,'assigned',user,[],now);
     }else addJobUpdate(state,driver,job,'changed',user,changed,now);
@@ -416,13 +430,13 @@ function editJob(state,user,input,now){
     }
     if(reassigned){job.location='';job.check='';job.checkNote='';job.locationAt=null;if(job.trip?.lastFix)job.trip.paused=true}
     Object.assign(job,fields,{driver,detailsRevision:(job.detailsRevision||0)+1});
-    logEvent(state,user,'Edited job',job.id,now);
+    logEvent(state,user,'Edited job',job.id,now,{targetId:driver});
     return {kind:'delivery',recipients:reassigned?[formerDriver,driver]:[driver]};
   }
-  Object.assign(job,fields,{driver,detailsRevision:1});
+  Object.assign(job,fields,{driver,detailsRevision:1,assignments:[{driver,at:now,by:user.id}]});
   state.jobs.push(job);
   addJobUpdate(state,driver,job,'assigned',user,[],now);
-  logEvent(state,user,'Created job',job.id,now);
+  logEvent(state,user,'Created job',job.id,now,{targetId:driver});
   return {kind:'delivery',recipients:[driver]};
 }
 function liveFix(input){
@@ -489,7 +503,7 @@ function workAction(state,user,input,now){
   requireThat(note,'Record the outcome of your review.');
   flag.review={by:user.name,at:now,note};
   if(!existing)(state.workFlags??=[]).unshift(flag);
-  logEvent(state,user,'Reviewed work record',flag.id,now);
+  logEvent(state,user,'Reviewed work record',flag.id,now,{targetId:flag.worker});
 }
 function recordRoute(state,user,point,now){
   if(point.accuracy>75)return;
@@ -502,8 +516,9 @@ function recordRoute(state,user,point,now){
   if(gap){trip.gaps++;trip.segment++;trip.paused=false}
   const last=trip.points.at(-1);
   if(!last||gap||distance(last,point)>=Math.max(12,point.accuracy,last.accuracy)){
-    if(last&&!gap)trip.metres+=distance(last,point);
-    trip.points.push({...point,at:now,segment:trip.segment});
+    const legMetres=last&&!gap?distance(last,point):0;
+    trip.metres+=legMetres;
+    trip.points.push({...point,at:now,segment:trip.segment,driverId:user.id,legMetres});
   }
   trip.lastFix={...point,at:now};
 }
@@ -553,7 +568,7 @@ function fleetAction(state,user,input,now){
       item.status=resolving?'resolved':'acknowledged';
       const history=item.history??=[];
       history.push({status:item.status,by:user.name,note:text(input.note,700),at:now});
-      logEvent(state,user,resolving?'Resolved incident':'Acknowledged incident',item.id,now);
+      logEvent(state,user,resolving?'Resolved incident':'Acknowledged incident',item.id,now,{targetId:item.driver});
       return {kind:'incident-response',recipients:[item.driver]};
     }
   }
@@ -561,6 +576,16 @@ function fleetAction(state,user,input,now){
 function applyAction(state,user,input,now=Date.now()){
   requireThat(input&&typeof input==='object','Invalid request.');
   const action=input.action;
+  if(action==='activity-visibility'){
+    requireThat(user.role==='owner','Owner access required.',403);
+    const person=state.users.find(candidate=>candidate.id===input.id);
+    requireThat(person,'Staff account unavailable.',404);
+    requireThat(typeof input.hidden==='boolean','Choose an activity visibility setting.');
+    if(Boolean(person.activityHidden)===input.hidden)return;
+    person.activityHidden=input.hidden;
+    logEvent(state,user,input.hidden?'Hidden from activity':'Restored to activity',person.name,now,{targetId:person.id});
+    return;
+  }
   if(['clock-in','clock-out','review-work-flag'].includes(action))return workAction(state,user,input,now);
   if(['live-position','live-stop','report-incident','acknowledge-incident','resolve-incident'].includes(action))return fleetAction(state,user,input,now);
   if(action==='job')return editJob(state,user,input,now);
@@ -620,7 +645,7 @@ function applyAction(state,user,input,now=Date.now()){
       }else if(job.step===4)workFlag(state,user,'Delivery recorded without a route record',now,job.id);
       job.location=place;job.locationAt=now;job.check='';job.checkNote='';
       clearCompletedWarning(state,job,driver,user,now);
-      logEvent(state,user,stages[job.step],job.id,now);
+      logEvent(state,user,stages[job.step],job.id,now,{detail:{place}});
       break;
     }
     case 'check':{
@@ -629,7 +654,7 @@ function applyAction(state,user,input,now=Date.now()){
       requireThat(place&&checkIns.includes(input.status),'Enter a location and choose a check-in status.');
       job.location=place;job.locationAt=now;job.check=input.status;job.checkNote=note;
       if(input.flag===true)changeAttention(state,job,user,{issue:note||input.status,warning:job.warning||null},job.issue?'Updated issue':'Raised issue',input.status,now);
-      logEvent(state,user,'Parked check-in',job.id,now);
+      logEvent(state,user,'Parked check-in',job.id,now,{detail:{place,status:input.status,note}});
       break;
     }
     case 'site':
@@ -667,7 +692,8 @@ function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       if(!thread.owner&&!isDriver)thread.owner=user.id;
       thread.status=thread.owner?'claimed':'open';
-      writeMessage(state,thread,user.name,isDriver?'driver':'office',message,now);
+      writeMessage(state,thread,user,isDriver?'driver':'office',message,now);
+      logEvent(state,user,'Sent support message',job.id,now);
       break;
     }
     case 'read':{
@@ -683,11 +709,13 @@ function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       requireThat(thread.status!=='claimed'||thread.owner===user.id,'Another team member has picked up this conversation.',409);
       thread.owner=user.id;thread.status='claimed';
+      logEvent(state,user,'Picked up support conversation',job.id,now);
       break;
     }
     case 'close-chat':{
       requireThat(!isDriver,'Office access required.',403);
       threadFor(state,job).status='closed';
+      logEvent(state,user,'Closed support conversation',job.id,now);
       break;
     }
     case 'escalate':{
@@ -695,12 +723,13 @@ function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       if(thread.status==='closed')thread.owner='';
       thread.status=thread.owner?'claimed':'open';
-      writeMessage(state,thread,user.name,'driver','Office assistance requested.',now);
+      writeMessage(state,thread,user,'driver','Office assistance requested.',now);
+      logEvent(state,user,'Requested office assistance',job.id,now);
       break;
     }
     case 'assist':
       requireThat(isDriver,'Driver access required.',403);
-      writeMessage(state,threadFor(state,job),'Relay job help','assistant','Delivery to '+job.to+' by '+job.due+'. Check collection confirmation and take a photo before leaving. If you need a decision, ask the office.',now);
+      writeMessage(state,threadFor(state,job),{name:'Relay job help'},'assistant','Delivery to '+job.to+' by '+job.due+'. Check collection confirmation and take a photo before leaving. If you need a decision, ask the office.',now);
       break;
     default: requireThat(false,'Unknown action.',404);
   }
@@ -715,16 +744,17 @@ function viewFor(state,user,presence,now=Date.now()){
     jobs:jobs.map(job=>{
       const driver=state.users.find(person=>person.id===job.driver);
       const trip=job.trip?{startedAt:job.trip.startedAt,endedAt:job.trip.endedAt,metres:job.trip.metres,gaps:job.trip.gaps,pointCount:job.trip.points.length}:undefined;
-      return {...job,trip,attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
+      return {...job,trip,assignments:undefined,photos:job.photos.map(({actorId,...photo})=>photo),attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
         site:undefined,siteState:undefined,siteConfigured:Boolean(job.site),override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
         outstanding:outstanding(job,driver,now)};
     }),
     people:state.users.filter(person=>office(user)||person.id===user.id).map(person=>({
       id:person.id,name:person.name,role:person.role,active:person.active,
       ...(mayManage(user)?{login:person.login}:{}),activeNow:presence[person.id]?.active===true,clockedOn:Boolean(currentShift(state,person.id)),
-      lastSeen:presence[person.id]?.last||null,...(user.role==='owner'?{override:person.override}:{})
+      lastSeen:presence[person.id]?.last||null,...(user.role==='owner'?{override:person.override,activityHidden:person.activityHidden===true}:{})
     })),
-    threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))),
+    threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))
+      .map(([id,thread])=>[id,{...thread,messages:thread.messages.map(({actorId,...message})=>message)}])),
     read:state.read[user.id]||{},
     jobUpdates:office(user)?[]:(state.jobUpdates?.[user.id]||[]).filter(update=>update.kind==='reassigned'||allowed.has(update.jobId)),
     shift:currentShift(state,user.id)||null,
@@ -734,10 +764,101 @@ function viewFor(state,user,presence,now=Date.now()){
       .filter(([id,fix])=>now-fix.at<LIVE_FIX_EXPIRY&&state.users.some(person=>person.id===id&&person.active&&person.role==='driver'))
       .map(([id,{tab,...fix}])=>[id,{...fix,fresh:fix.sharing&&Boolean(currentShift(state,id))&&now-fix.at<LIVE_FIX_AGE}])):{},
     incidents:(state.incidents||[]).filter(item=>office(user)||item.driver===user.id).slice(0,100),
-    audit:user.role==='owner'?state.audit.slice(0,100):[]
+    audit:user.role==='owner'?(state.audit||[]).slice(0,100):[]
   };
 }
 
+
+
+const activityTypes={
+  'signed-in':'Signed in',
+  'clocked-on':'Clocked on',
+  'clocked-off':'Clocked off',
+  'signed-out':'Signed out'
+};
+const activityPageSize=30;
+const dayFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short'});
+const activityDay=at=>dayFormat.format(at);
+
+function knownDate(value){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const time=Date.parse(value);
+  return Number.isFinite(time)&&new Date(time).toISOString().startsWith(value);
+}
+
+function activityFilters(params){
+  const kind=params.get('kind')||'',staff=params.get('staff')||'';
+  const from=params.get('from')||'',to=params.get('to')||'';
+  const before=Number(params.get('before')||0);
+  requireThat(!kind||kind==='other'||Object.hasOwn(activityTypes,kind),'Choose a valid activity type.');
+  requireThat((!from||knownDate(from))&&(!to||knownDate(to)),'Choose valid activity dates.');
+  requireThat(!from||!to||from<=to,'The end date must be on or after the start date.');
+  requireThat(Number.isSafeInteger(before)&&before>=0,'Invalid activity page.');
+  return {kind,staff,from,to,before,includeHidden:params.get('hidden')==='1'};
+}
+
+// Old records only stored names. An ambiguous name stays visible in the all-staff view.
+function identifyActivity(users,item){
+  if(item.actorId!==undefined)return item;
+  const matches=users.filter(person=>person.name===item.user);
+  const staffEvents=['Created staff account','Edited staff account','Saved staff account','Disabled staff access'];
+  const targets=staffEvents.includes(item.event)?users.filter(person=>person.name===item.subject):[];
+  return {...item,actorId:matches.length===1?matches[0].id:'',...(targets.length===1?{targetId:targets[0].id}:{})};
+}
+
+function activityBatch(rows){
+  const items=rows.slice(0,activityPageSize);
+  return {items,nextBefore:rows.length>activityPageSize?items.at(-1).id:0};
+}
+
+function activityAccount(state,actor,id){
+  requireThat(actor.role==='owner','Owner access required.',403);
+  const person=state.users.find(member=>member.id===id);
+  requireThat(person,'Staff account unavailable.',404);
+  return person;
+}
+
+function staffRecords(state,member,activity,lastSeen=null,now=Date.now()){
+  const {id,name,login,role,active,activityHidden,available,override}=member;
+  const workFlags=(state.workFlags||[]).filter(flag=>flag.worker===id);
+  const incidents=(state.incidents||[]).filter(incident=>incident.driver===id);
+  const ownMessages=Object.entries(state.threads).flatMap(([jobId,thread])=>thread.messages.flatMap(message=>{
+    const actorId=message.actorId??identifyActivity(state.users,{user:message.name}).actorId;
+    return message.side!=='assistant'&&actorId===id?[{jobId,...message}]:[];
+  }));
+  const jobIds=new Set([
+    ...activity.map(event=>event.subject),...workFlags.map(flag=>flag.jobId),
+    ...incidents.map(incident=>incident.jobId),...ownMessages.map(message=>message.jobId)
+  ]);
+  const photos=[];
+  const jobs=state.jobs.filter(job=>job.driver===id||job.assignments?.some(entry=>entry.driver===id)||jobIds.has(job.id)).map(job=>{
+    // The original driver is certain for a job whose assignment was never edited.
+    const soleOriginalDriver=job.driver===id&&(job.detailsRevision||0)<=1;
+    for(const {data,...photo} of job.photos){
+      if(photo.actorId===id||(!photo.actorId&&soleOriginalDriver))photos.push({jobId:job.id,...photo});
+    }
+    let deliveryRoute;
+    if(job.trip){
+      const points=job.trip.points.filter(point=>point.driverId===id||(!point.driverId&&soleOriginalDriver));
+      if(points.length){
+        const completeRoute=points.length===job.trip.points.length;
+        const metres=completeRoute?job.trip.metres:points.reduce((total,point)=>total+(point.legMetres||0),0);
+        deliveryRoute={startedAt:points[0].at,lastRecordedAt:points.at(-1).at,includesAllSavedPoints:completeRoute,
+          metres,miles:metres/1609.344,points:points.map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
+      }
+    }
+    return {id:job.id,vehicle:job.car,registration:job.plate,collectionTown:job.from,deliveryTown:job.to,
+      scheduledDate:job.workDate,collectionTime:job.pick,deliveryTime:job.due,jobStatus:stages[job.step],currentlyAssigned:job.driver===id,
+      assignments:(job.assignments||[]).filter(entry=>entry.driver===id),deliveryRoute,
+      issueHistory:(job.attentionHistory||[]).filter(entry=>entry.actorId===id)};
+  });
+  return {
+    schemaVersion:1,exportedAt:new Date(now).toISOString(),timeZone:'Europe/London',eventTimestamps:'Unix milliseconds',
+    account:{id,name,username:login,role,accessEnabled:active,hiddenFromActivity:activityHidden===true,availableForSupport:available===true,lastSeen,pickupOverride:override},
+    activity,shifts:(state.shifts||[]).filter(shift=>shift.user===id),workFlags,jobs,incidents,
+    jobUpdates:state.jobUpdates?.[id]||[],supportMessages:ownMessages,photos
+  };
+}
 
 // This adapter is bundled only into the GitHub Pages walkthrough.
 {
@@ -766,10 +887,20 @@ function viewFor(state,user,presence,now=Date.now()){
       {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
     ].map(job=>({...job,photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
     jobs.forEach(addSampleRoute);
-    return {
-      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
-      read:{},audit:[],nextMessage:2,nextJob:1046,presence:{}
+    const state={
+      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',actorId:'taylor',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
+      read:{},audit:[],nextMessage:2,nextJob:1046,presence:{},shifts:[],nextShift:3
     };
+    const sampleShifts=[[users[1],24],[users[2],4]];
+    for(const [index,[member,hoursAgo]] of sampleShifts.entries()){
+      const id='SHIFT-'+(index+1),start=Date.now()-hoursAgo*3600000;
+      state.shifts.push({id,user:member.id,inAt:start,outAt:start+90*60000});
+      logEvent(state,member,'Signed in','',start-120000);
+      logEvent(state,member,'Clocked on',id,start);
+      logEvent(state,member,'Clocked off',id,start+90*60000);
+      logEvent(state,member,'Signed out','',start+91*60000);
+    }
+    return state;
   }
   let inMemory=fixture();
   function open(){
@@ -793,6 +924,8 @@ function viewFor(state,user,presence,now=Date.now()){
     }
   }
   globalThis.relayPreview=async(path,input)=>{
+    const url=new URL(path,location.href);
+    path=url.pathname;
     const workspace=open(),current=workspace.users.find(people=>people.id===actorId&&people.active);
     if(path==='/api/login'){
       const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
@@ -814,9 +947,35 @@ function viewFor(state,user,presence,now=Date.now()){
       const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()-120000,sharing:false}};
       return {...viewFor({...workspace,livePositions:{...sample,...workspace.livePositions}},current,presence),previewOnly:true,pushKey:null};
     }
+    if(path==='/api/activity'){
+      requireThat(current.role==='owner','Owner access required.',403);
+      const query=activityFilters(url.searchParams);
+      if(query.staff)activityAccount(workspace,current,query.staff);
+      const hidden=new Set(workspace.users.filter(person=>person.activityHidden).map(person=>person.id));
+      const rows=workspace.audit.map((item,index)=>({id:workspace.audit.length-index,...identifyActivity(workspace.users,item)})).filter(item=>{
+        if(!query.includeHidden&&(hidden.has(item.actorId)||hidden.has(item.targetId)))return false;
+        if(query.staff&&query.staff!==item.actorId&&query.staff!==item.targetId)return false;
+        if(query.before&&item.id>=query.before)return false;
+        if(query.kind==='other'?Object.values(activityTypes).includes(item.event):query.kind&&item.event!==activityTypes[query.kind])return false;
+        const day=activityDay(item.at);
+        return (!query.from||query.from<=day)&&(!query.to||day<=query.to);
+      });
+      return activityBatch(rows);
+    }
+    if(path==='/api/staff-export'){
+      const member=activityAccount(workspace,current,url.searchParams.get('staff'));
+      const activity=workspace.audit.map(item=>identifyActivity(workspace.users,item)).filter(item=>item.actorId===member.id||item.targetId===member.id);
+      const records=staffRecords(workspace,member,activity,workspace.presence[member.id]?.last);
+      const photoFiles=records.photos.flatMap(photo=>{
+        const data=workspace.jobs.find(job=>job.id===photo.jobId)?.photos.find(file=>file.id===photo.id)?.data;
+        const match=data?.match(/^data:(image\/[^;]+);base64,(.+)$/);
+        return match?[{id:photo.id,jobId:photo.jobId,type:match[1],base64:match[2]}]:[];
+      });
+      return {records,photoFiles};
+    }
     if(/^\/api\/route\/RL-\d+$/.test(path)){
       const job=allowedJob(workspace,current,path.split('/').at(-1));
-      return {points:job.trip?.points||[]};
+      return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
@@ -824,9 +983,10 @@ function viewFor(state,user,presence,now=Date.now()){
       const job=allowedJob(workspace,current,input.id);
       const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
       requireThat(!office(current)&&format&&['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Use a JPEG, PNG or WebP handover photo.',400);
-      job.photos.push({id:crypto.randomUUID(),stage:input.stage,extension:format[1],data:input.data,at:Date.now()});
-      clearCompletedWarning(workspace,job,current,current,Date.now());
-      logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id);
+      const at=Date.now(),id=crypto.randomUUID();
+      job.photos.push({id,stage:input.stage,extension:format[1],data:input.data,at,actorId:current.id});
+      clearCompletedWarning(workspace,job,current,current,at);
+      logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id,at,{detail:{photoId:id}});
     }else if(input.action==='staff'){
       const owner=current.role==='owner';
       requireThat(mayManage(current),'Staff management access required.',403);
@@ -841,7 +1001,7 @@ function viewFor(state,user,presence,now=Date.now()){
       const fields={name,login,role:input.role,active:target?input.active:true,...(password?{previewPassword:password}:{})};
       if(target)Object.assign(target,fields);
       else workspace.users.push({id:crypto.randomUUID(),...fields});
-      logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name);
+      logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name,Date.now(),{targetId:target?.id||workspace.users.at(-1).id});
     }else{
       applyAction(workspace,current,input);
       if(input.action==='site'&&input.mode==='anchor'){
@@ -1029,7 +1189,7 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],device:['⚙','Device']};
+const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],activity:['≡','Activity'],device:['⚙','Device']};
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
 const manage=()=>owner()||data?.user.role==='admin';
@@ -1042,6 +1202,8 @@ let installEvent=null, pushActive=false, pushRegistration=null, signedInGenerati
 const volatilePreferences=new Map();
 let locationPermission='prompt',locationStatus=null,permissionSetupDismissed=devicePreference('setup-dismissed')==='yes';
 let attentionFilter='open';
+const activityTabs=[['','All activity'],['signed-in','Signed in'],['clocked-on','Clocked on'],['clocked-off','Clocked off'],['signed-out','Signed out'],['other','Other']];
+let activityFilter=new URLSearchParams(),activityCursors=[0],activityRecords=null,activityRequest=0,activityPending=null;
 const initialScreen=new URLSearchParams(location.search).get('screen');
 const seen=new Set(),seenJobUpdates=new Set();
 const seenIncidents=new Set();
@@ -1125,12 +1287,13 @@ function showLogin(error=''){
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();seenIncidents.clear();conversation='';pushActive=false;signedInGeneration++;stopGPS();stopLiveTracking();fleetMapView('fit');
   if(modal.open)closeModal(false);
   selectedDriver='';fleetTrip=null;
+  activityFilter=new URLSearchParams();resetActivity();
   const preview=typeof globalThis.relayPreview==='function';
   const examples=preview?'<div class="demo"><strong>Interactive preview</strong><p>Fictional jobs and sample accounts. Changes stay in this browser.</p><div class="actions">'+button('Office','preview-login','office','link')+button('Driver','preview-login','driver','link')+button('Owner','preview-login','owner','link')+'</div></div>':'';
   root.innerHTML='<main id="main-content" class="login" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br>in view.</h1><p>Manage collections, handovers and driver support from one dispatch board.</p></div><div class="hero-route" aria-hidden="true"><span>Collection</span><i></i><span>Delivery</span></div></section><section class="loginPane"><div class="loginForm"><h2>Sign in to Relay</h2><p class="muted">'+(preview?'Choose a preview account below.':'Use the account issued by your company.')+'</p>'+form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in')+'<p class="save-feedback" role="alert">'+esc(error)+'</p>'+examples+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
 function render(){
-  const allowed=inOffice()?['overview','attention','live','shifts','jobs','vehicles','board','support','team','device']:['jobs','updates','shifts','support','device'];
+  const allowed=inOffice()?['overview','attention','live','shifts','jobs','vehicles','board','support','team',...(owner()?['activity']:[]),'device']:['jobs','updates','shifts','support','device'];
   if(!allowed.includes(page))page=allowed[0];
   const workspaceClass=inOffice()?'office-app':'driver-app';
   const view=root.querySelector('#page-content');
@@ -1188,11 +1351,12 @@ function permissionSetup(){
     (alerts?button('Allow notifications','notifications'):'')+(location?button('Allow location','location-permission'):'')+
     button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
-function pageContent(){return ({overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,device:devicePage}[page])()}
+function pageContent(){return ({overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
   root.querySelector('h1')?.focus();
+  if(page==='activity')loadActivity();
 }
 function overview(){
   const active=data.jobs.filter(job=>job.step<4),issues=data.jobs.filter(hasAttention);
@@ -1409,9 +1573,99 @@ function threadView(job){
   return panel(job.id+' · '+job.car,button('Job details','detail',job.id,'link'),'<div class="panelbody"><p class="muted">'+esc(thread?.owner&&inOffice()?'Handled by '+name(thread.owner):thread?.status==='closed'?'Conversation closed':data.online?'Office available':'Office offline · leave a message')+'</p><div id="message-log" class="chat" aria-label="Messages" role="log">'+(messages.map(message=>'<div class="msg '+(message.side===(inOffice()?'office':'driver')?'mine':'')+'"><strong>'+esc(message.name)+'</strong> <small>'+esc(when.format(message.at))+'</small><p>'+esc(message.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+controls+'</div>'+form('send',hide('id',job.id)+area('Message','message','',1200),'Send message')+'</div>','inbox-thread');
 }
 function teamPage(){
-  const people=data.people.map(person=>'<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+(person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div><div class="actions">'+(manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'')+(owner()&&person.role==='driver'?button(person.override?.until>Date.now()?'Edit driver override':'Driver pickup override','override-driver',person.id,'link'):'')+'</div></div></div>').join('');
-  const activity=owner()?panel('Recent activity','','<div class="panelbody">'+(data.audit.map(item=>'<div class="event"><div><strong>'+esc(item.event)+'</strong><small>'+esc(item.user)+' · '+esc(date.format(item.at))+(item.subject?' · '+esc(item.subject):'')+'</small></div></div>').join('')||'<p class="empty">No recorded activity.</p>')+'</div>'):'';
-  return intro('Staff','Active means recent interaction in an open app tab. Inactive includes five minutes away or idle.',manage()?button('+ Add staff','staff','','primary'):'')+'<div class="split">'+panel('Team directory','','<div class="panelbody">'+people+'</div>')+activity+'</div>';
+  const people=data.people.map(person=>'<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+(person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div><div class="actions">'+(manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'')+(owner()&&person.role==='driver'?button(person.override?.until>Date.now()?'Edit driver override':'Driver pickup override','override-driver',person.id,'link'):'')+(owner()?button('View activity','staff-activity',person.id,'link')+staffExportControl(person,'link'):'')+'</div></div></div>').join('');
+  return intro('Staff','Active means recent interaction in an open app tab. Inactive includes five minutes away or idle.',
+    '<div class="actions">'+(owner()?button('Recent activity','page','activity'):'')+(manage()?button('+ Add staff','staff','','primary'):'')+'</div>')+
+    panel('Team directory','','<div class="panelbody">'+people+'</div>');
+}
+function staffExportPath(id){return '/api/staff-export?'+new URLSearchParams({staff:id})}
+function staffExportControl(member,style){
+  const label='Download data';
+  return data.previewOnly?button(label,'download-staff',member.id,style):
+    '<a class="action-link '+style+'" href="'+esc(staffExportPath(member.id))+'" download aria-label="Download data for '+esc(member.name)+'">'+label+'</a>';
+}
+async function downloadPreviewStaff(id){
+  const result=await api(staffExportPath(id));
+  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='relay-staff-'+result.records.account.username.replace(/[^a-z0-9._-]/gi,'-')+'.json';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function resetActivity(){
+  activityCursors=[0];activityRequest++;activityRecords=null;activityPending=null;
+}
+function activityOptions(){
+  const selected=activityFilter.get('staff');
+  return '<option value="">All staff</option>'+data.people.filter(member=>activityFilter.has('hidden')||!member.activityHidden)
+    .sort((a,b)=>a.name.localeCompare(b.name,'en-GB')||a.login.localeCompare(b.login,'en-GB'))
+    .map(member=>'<option value="'+esc(member.id)+'"'+(selected===member.id?' selected=""':'')+'>'+esc(member.name+' ('+member.login+')'+(member.activityHidden?' · Hidden':!member.active?' · Access disabled':''))+'</option>').join('');
+}
+function activityStaffActions(){
+  const member=person(activityFilter.get('staff'));
+  if(!member)return '';
+  return staffExportControl(member,'soft')+button(member.activityHidden?'Restore to activity':'Hide from activity','activity-visibility',member.id,'link');
+}
+function activityResults(){
+  if(!activityRecords)return '<p class="empty" role="status">Loading activity…</p>';
+  if(activityRecords.error)return '<p class="activity-error" role="alert">'+esc(activityRecords.error)+'</p>';
+  const {items,nextBefore}=activityRecords;
+  const events=items.map(item=>{
+    const detail=[item.subject,item.detail?.place,item.detail?.status,item.detail?.note].filter(Boolean).join(' · ');
+    return '<li class="activity-event"><div><strong>'+esc(item.event)+'</strong><small>'+esc(item.user)+(detail?' · '+esc(detail):'')+'</small></div><time datetime="'+new Date(item.at).toISOString()+'">'+esc(date.format(item.at))+'</time></li>';
+  }).join('');
+  return (events?'<ul class="activity-events" aria-label="Activity results">'+events+'</ul>':'<p class="empty" role="status">No activity matches these filters.</p>')+
+    (activityCursors.length>1||nextBefore?'<div class="actions activity-pagination">'+
+    (activityCursors.length>1?button('Newer activity','activity-page','newer'):'')+(nextBefore?button('Older activity','activity-page','older'):'')+'</div>':'');
+}
+function activityPage(){
+  const tabs=activityTabs.map(([id,label])=>'<button type="button" class="soft" data-action="activity-kind" data-id="'+id+'" aria-pressed="'+((activityFilter.get('kind')||'')===id)+'" aria-controls="activity-results">'+label+'</button>').join('');
+  const filters='<div class="activity-filters"><label>Staff member<select id="activity-staff" name="staff">'+activityOptions()+'</select></label>'+
+    '<label>From date<input type="date" name="from" value="'+esc(activityFilter.get('from'))+'"></label><label>To date<input type="date" name="to" value="'+esc(activityFilter.get('to'))+'"></label></div>'+
+    '<div class="actions activity-tools"><label class="choice"><input type="checkbox" name="hidden"'+(activityFilter.has('hidden')?' checked':'')+'>Include hidden staff</label>'+button('Clear filters','activity-clear','','link')+'<div class="actions" id="activity-staff-actions">'+activityStaffActions()+'</div></div>';
+  return intro('Recent activity','Review sign-ins, shifts and dispatch actions. Dates use UK time.')+
+    panel('Activity log','','<div class="panelbody"><div id="activity-tabs" class="actions activity-tabs" role="group" aria-label="Activity type">'+tabs+'</div><div id="activity-filters">'+filters+'</div><div id="activity-results" tabindex="-1">'+activityResults()+'</div></div>','activity-panel');
+}
+function updateActivityResults(){
+  const results=root.querySelector('#activity-results');
+  if(results){
+    const next=activityResults();
+    if(results.innerHTML!==next)results.innerHTML=next;
+  }
+}
+function syncActivityFilters(){
+  const select=root.querySelector('#activity-staff'),actions=root.querySelector('#activity-staff-actions');
+  if(!select||!actions)return;
+  const options=activityOptions(),controls=activityStaffActions();
+  if(select.innerHTML!==options)select.innerHTML=options;
+  select.value=activityFilter.get('staff')||'';
+  if(actions.innerHTML!==controls)actions.innerHTML=controls;
+  for(const tab of root.querySelectorAll('#activity-tabs button'))tab.setAttribute('aria-pressed',String((activityFilter.get('kind')||'')===tab.dataset.id));
+}
+async function loadActivity(){
+  if(page!=='activity'||!owner())return;
+  const params=new URLSearchParams(activityFilter);
+  if(activityCursors.at(-1))params.set('before',activityCursors.at(-1));
+  const key=params.toString();
+  if(activityPending===key)return;
+  activityPending=key;
+  const request=++activityRequest;
+  try{
+    const result=await api('/api/activity?'+key);
+    if(activityRequest===request&&page==='activity'&&owner())activityRecords=result;
+  }catch(error){
+    if(activityRequest!==request||page!=='activity'||!owner())return;
+    if(error.status===401){showLogin('Your session ended. Sign in again.');return}
+    activityRecords={error:error.message};
+  }finally{
+    if(activityRequest===request){activityPending=null;updateActivityResults()}
+  }
+}
+function changeActivityFilter(key,value){
+  if(value)activityFilter.set(key,value);
+  else activityFilter.delete(key);
+  if(!activityFilter.has('hidden')&&person(activityFilter.get('staff'))?.activityHidden)activityFilter.delete('staff');
+  resetActivity();syncActivityFilters();updateActivityResults();loadActivity();
 }
 function devicePage(){
   const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
@@ -1740,6 +1994,7 @@ function updateView(force){
   const focused=document.activeElement;
   if(force||!root.querySelector('#page-content')){render();return}
   updateCues();
+  if(page==='activity'&&owner()){syncActivityFilters();return}
   if(page==='live'){
     redrawFleet();
     const view=root.querySelector('#page-content');
@@ -1805,6 +2060,10 @@ async function refresh(force=false){
       notifyDevice('Your assigned jobs have changed. Check Relay when parked.','updates','relay-job-details');
     }
     updateView(force||initial);
+    if(page==='activity'&&owner()){
+      if(!activityFilter.has('hidden')&&person(activityFilter.get('staff'))?.activityHidden)changeActivityFilter('staff','');
+      else if(force||activityCursors.length===1)loadActivity();
+    }
     refreshTrip();
     if(newWarning){
       notify(warning.text+' Pull over safely before using Relay.');
@@ -1851,6 +2110,30 @@ document.addEventListener('click',async event=>{
   try{
     switch(action){
       case 'page':setPage(id);break;
+      case 'staff-activity':if(owner()&&person(id)){
+        activityFilter=new URLSearchParams({staff:id});
+        if(person(id).activityHidden)activityFilter.set('hidden','1');
+        resetActivity();setPage('activity');
+      }break;
+      case 'activity-kind':if(owner())changeActivityFilter('kind',id);break;
+      case 'activity-clear':if(owner()){
+        activityFilter=new URLSearchParams();resetActivity();
+        for(const input of root.querySelectorAll('#activity-filters input[type="date"]'))input.value='';
+        root.querySelector('#activity-filters [name="hidden"]').checked=false;
+        syncActivityFilters();updateActivityResults();loadActivity();
+      }break;
+      case 'activity-page':if(owner()){
+        if(id==='older'&&activityRecords?.nextBefore)activityCursors.push(activityRecords.nextBefore);
+        else if(id==='newer'&&activityCursors.length>1)activityCursors.pop();
+        else break;
+        activityRecords=null;updateActivityResults();root.querySelector('#activity-results')?.focus();loadActivity();
+      }break;
+      case 'activity-visibility':if(owner()&&person(id)){
+        const hidden=!person(id).activityHidden;
+        await act('activity-visibility',{id,hidden});
+        notify(hidden?'Staff member hidden from activity.':'Staff member restored to activity.');
+      }break;
+      case 'download-staff':if(owner()&&data.previewOnly)await downloadPreviewStaff(id);break;
       case 'close':closeModal();break;
       case 'detail':if(job)jobDetail(job);break;
       case 'vehicle':if(job)vehicle(job);break;
@@ -1991,6 +2274,10 @@ root.addEventListener('input',event=>{
 root.addEventListener('change',event=>{
   if(event.target.id==='inbox-filter'){inboxFilter=event.target.value;render();root.querySelector('#inbox-filter')?.focus()}
   if(event.target.id==='attention-filter'){attentionFilter=event.target.value;render();root.querySelector('#attention-filter')?.focus()}
+  if(page==='activity'&&owner()&&event.target.closest('#activity-filters')){
+    const field=event.target;
+    changeActivityFilter(field.name,field.type==='checkbox'?(field.checked?'1':''):field.value);
+  }
 });
 for(const type of ['pointerdown','keydown','wheel'])document.addEventListener(type,()=>touch(),{passive:true});
 document.addEventListener('visibilitychange',()=>{
