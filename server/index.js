@@ -363,15 +363,14 @@ export function makeRelay(options){
           const previousWarning=affected?.warning;
           const actionNotice=applyAction(workspace,actor,input,now);
           const newReview=previousReviews&&reviewItems(workspace,now,false).some(item=>!item.resolved&&!previousReviews.has(item.id));
-          if(newReview)events.push({kind:'office-review',recipients:officeReviewRecipients(workspace)});
+          const newWarning=input.action!=='undo-issue'&&affected?.warning&&affected.warning!==previousWarning;
+          if(newReview||newWarning)events.push({kind:'office-review',recipients:officeReviewRecipients(workspace)});
           if(actionNotice)events.push(actionNotice);
           if(input.action==='send'||(input.action==='escalate'&&!newReview)){
             const recipients=office(actor)?[affected.driver]:officeReviewRecipients(workspace);
             events.push({kind:'support',recipients});
           }
-          if(input.action!=='undo-issue'&&affected?.warning&&affected.warning!==previousWarning){
-            events.push({kind:'pickup',recipients:[affected.driver]});
-          }
+          if(newWarning)events.push({kind:'pickup',recipients:[affected.driver]});
           return events;
         });
         response(res,200,{ok:true});pushEvents.forEach(dispatchPush);return;
