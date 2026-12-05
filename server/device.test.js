@@ -152,4 +152,13 @@ test('simulated driver failures alert the office and stay quiet for the owner un
   const resolved=(await owner.client.api('/api/state')).reviews.find(item=>item.id===review.id);
   assert.equal(resolved.resolved,true);
   assert.equal(resolved.by,'Morgan Ellis');
+  await driver.client.api('/api/action',{action:'check',id,location:'Barnsley',status:'Delayed',note:'Reception is closed.',flag:true});
+  await office.client.refresh(true);
+  office.toast.textContent='';
+  await driver.client.api('/api/action',{action:'site',id,mode:'arrive'});
+  await driver.client.api('/api/action',{action:'site',id,mode:'leave'});
+  await office.client.refresh(true);
+  assert.match(office.toast.textContent,/new item needs review/);
+  const combined=(await office.client.api('/api/state')).reviews.find(item=>item.jobId===id&&item.type==='job');
+  assert.match(combined.description,/Reception is closed.*Left collection site/);
 });
