@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, officeReviewRecipients, rememberOverdueReviews, requireThat, reviewClock, reviewItems, STALE, text, viewFor } from './domain.js';
 import { activityAccount, activityBatch, activityDay, activityFilters, activityPageSize, activityTypes, identifyActivity, staffRecords } from './activity.js';
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
+import { applyPayAction, payResponse } from './pay.js';
+import { staffReport } from './staff-report.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
 const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
@@ -179,13 +181,18 @@ export function makeRelay(options){
     return activityBatch(db.prepare(sql).all(...params,activityPageSize+1).map(activityRow));
   }
 
-  function* exportStaff(report){
-    yield '{\n  "records": '+JSON.stringify(report,null,2)+',\n  "photoFiles": [';
-    let separator='';
+  function* exportPhotos(report){
     for(const photo of report.photos){
       const file=photoFile.get(photo.id,photo.jobId);
       if(!file)continue;
-      yield separator+JSON.stringify({id:photo.id,jobId:photo.jobId,type:file.type,base64:Buffer.from(file.bytes).toString('base64')});
+      yield {id:photo.id,jobId:photo.jobId,type:file.type,base64:Buffer.from(file.bytes).toString('base64')};
+    }
+  }
+  function* exportStaff(report){
+    yield '{\n  "records": '+JSON.stringify(report,null,2)+',\n  "photoFiles": [';
+    let separator='';
+    for(const file of exportPhotos(report)){
+      yield separator+JSON.stringify(file);
       separator=',\n';
     }
     yield ']\n}\n';
@@ -300,9 +307,14 @@ export function makeRelay(options){
         const workspace=state(),actor=actorFor(workspace,token);
         const member=activityAccount(workspace,actor,url.searchParams.get('staff'));
         const report=staffRecords(workspace,member,staffActivity.all(member.id,member.id).map(activityRow),presence()[member.id]?.last);
-        const filename='relay-staff-'+member.login.replace(/[^a-z0-9._-]/gi,'-')+'.json';
-        res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="'+filename+'"'});
-        await pipeline(Readable.from(exportStaff(report)),res);return;
+        const html=url.searchParams.get('format')==='html';
+        const filename='relay-staff-'+member.login.replace(/[^a-z0-9._-]/gi,'-')+(html?'.html':'.json');
+        res.writeHead(200,{'Content-Type':html?'text/html; charset=utf-8':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="'+filename+'"'});
+        await pipeline(Readable.from(html?staffReport(report,exportPhotos(report)):exportStaff(report)),res);return;
+      }
+      if(req.method==='GET'&&route==='/api/pay'){
+        const workspace=state(),actor=actorFor(workspace,token),now=Date.now();
+        response(res,200,payResponse(workspace,actor,url.searchParams,now));return;
       }
       if(req.method==='GET'&&/^\/api\/route\/RL-\d+$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -343,6 +355,7 @@ export function makeRelay(options){
         const pushEvents=update(workspace=>{
           const actor=actorFor(workspace,token);
           if(input.action==='staff'){staff(workspace,actor,input);return []}
+          if(typeof input.action==='string'&&input.action.startsWith('pay-')){applyPayAction(workspace,actor,input,Date.now());return []}
           if(input.action==='photo'){
             const job=allowedJob(workspace,actor,input.id);
             requireThat(!office(actor),'Only the assigned driver can attach photos.',403);
