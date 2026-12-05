@@ -1,4 +1,5 @@
 import { requireThat, stages } from './domain.js';
+import { payView } from './pay.js';
 
 export const activityTypes={
   'signed-in':'Signed in',
@@ -58,16 +59,24 @@ export function staffRecords(state,member,activity,lastSeen=null,now=Date.now())
   }));
   const reviewDiscussions=Object.values(state.reviewConversations||{}).flatMap(discussion=>{
     const ownCase=discussion.item.staffId===id;
-    const messages=discussion.messages.filter(message=>ownCase||message.actorId===id);
-    const decisions=[...(discussion.pastDecisions||[]),discussion.decision].filter(decision=>decision&&(ownCase||decision.actorId===id));
+    const involved=ownCase||discussion.messages.some(message=>message.actorId===id)||discussion.decision?.actorId===id||discussion.pastDecisions?.some(decision=>decision.actorId===id);
+    if(!involved)return [];
+    const messages=discussion.messages;
+    const decisions=[...(discussion.pastDecisions||[]),discussion.decision].filter(Boolean);
     return messages.length||decisions.length?[{id:discussion.item.id,jobId:discussion.item.jobId,messages,decisions}]:[];
   });
   const jobIds=new Set([
     ...activity.map(event=>event.subject),...workFlags.map(flag=>flag.jobId),
-    ...incidents.map(incident=>incident.jobId),...ownMessages.map(message=>message.jobId)
+    ...incidents.map(incident=>incident.jobId),...ownMessages.map(message=>message.jobId),...reviewDiscussions.map(discussion=>discussion.jobId)
   ]);
+  const relevantJob=job=>job.driver===id||job.completion?.driver===id||job.assignments?.some(entry=>entry.driver===id)||jobIds.has(job.id);
+  const supportThreads=Object.entries(state.threads).flatMap(([jobId,thread])=>{
+    const job=state.jobs.find(candidate=>candidate.id===jobId);
+    return thread.messages.length&&(thread.owner===id||job&&relevantJob(job))?
+      [{jobId,vehicle:job?.car,status:thread.status,messages:thread.messages}]:[];
+  });
   const photos=[];
-  const jobs=state.jobs.filter(job=>job.driver===id||job.assignments?.some(entry=>entry.driver===id)||jobIds.has(job.id)).map(job=>{
+  const jobs=state.jobs.filter(relevantJob).map(job=>{
     // The original driver is certain for a job whose assignment was never edited.
     const soleOriginalDriver=job.driver===id&&(job.detailsRevision||0)<=1;
     for(const {data,...photo} of job.photos){
@@ -85,6 +94,8 @@ export function staffRecords(state,member,activity,lastSeen=null,now=Date.now())
     }
     return {id:job.id,vehicle:job.car,registration:job.plate,collectionTown:job.from,deliveryTown:job.to,
       scheduledDate:job.workDate,collectionTime:job.pick,deliveryTime:job.due,jobStatus:stages[job.step],currentlyAssigned:job.driver===id,
+      client:job.client,clientContact:job.clientContact,collectionAddress:job.collectionAddress,deliveryAddress:job.deliveryAddress,
+      collectionContact:job.collectionContact,deliveryContact:job.deliveryContact,notes:job.notes,completion:job.completion,
       assignments:(job.assignments||[]).filter(entry=>entry.driver===id),deliveryRoute,
       issueHistory:(job.attentionHistory||[]).filter(entry=>entry.actorId===id)};
   });
@@ -92,6 +103,6 @@ export function staffRecords(state,member,activity,lastSeen=null,now=Date.now())
     schemaVersion:1,exportedAt:new Date(now).toISOString(),timeZone:'Europe/London',eventTimestamps:'Unix milliseconds',
     account:{id,name,username:login,role,accessEnabled:active,hiddenFromActivity:activityHidden===true,availableForSupport:available===true,lastSeen,pickupOverride:override},
     activity,shifts:(state.shifts||[]).filter(shift=>shift.user===id),workFlags,jobs,incidents,
-    jobUpdates:state.jobUpdates?.[id]||[],supportMessages:ownMessages,reviewDiscussions,photos
+    jobUpdates:state.jobUpdates?.[id]||[],supportMessages:ownMessages,supportThreads,reviewDiscussions,photos,pay:payView(state,member,{},now)
   };
 }
