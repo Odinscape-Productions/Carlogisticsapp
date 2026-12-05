@@ -242,3 +242,18 @@ test('route mileage is measured only while clocked on between collection and del
   assert.ok(store.workFlags.some(flag=>flag.kind==='Delivery mileage record incomplete'));
 });
 
+test('overdue job records can be reviewed even if the assigned driver never clocks on',()=>{
+  const driver={id:'driver1',role:'driver',name:'Driver',active:true};
+  const owner={id:'owner1',role:'owner',name:'Owner',active:true};
+  const job={id:'RL-42',driver:driver.id,step:0,workDate:'2026-12-05',pick:'10:00',due:'12:00',photos:[]};
+  const store={users:[driver,owner],jobs:[job],audit:[],threads:{},read:{}};
+  const before=Date.UTC(2026,11,5,9,45),after=Date.UTC(2026,11,5,10,5);
+  assert.equal(viewFor(store,owner,{},before).workFlags.length,0);
+  const flagged=viewFor(store,owner,{},after).workFlags[0];
+  assert.equal(flagged.kind,'Scheduled collection unconfirmed');
+  assert.match(flagged.scheduled,/10:00$/);
+  applyAction(store,owner,{action:'review-work-flag',id:flagged.id,note:'Driver confirmed a reschedule.'},after);
+  assert.equal(viewFor(store,owner,{},after).workFlags.length,1);
+  assert.equal(viewFor(store,driver,{},after).workFlags[0].review.note,'Driver confirmed a reschedule.');
+});
+

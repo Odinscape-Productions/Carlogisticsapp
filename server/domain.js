@@ -7,6 +7,7 @@ export const STALE = 5 * 60_000;
 export const LIVE_FIX_AGE=75_000;
 export const LIVE_FIX_EXPIRY=24*60*60_000;
 const ROUTE_GAP=90_000;
+const workClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'});
 const checkIns=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
 
 export function requireThat(value,message,status=400){
@@ -181,6 +182,19 @@ function workFlag(state,user,kind,now,jobId=''){
   (state.workFlags??=[]).unshift({id:'FLAG-'+(state.nextWorkFlag??=1),worker:user.id,kind,jobId,at:now});
   state.nextWorkFlag++;
 }
+function outstandingHandoverFlags(state,now){
+  const present=workClock.format(now);
+  const logged=new Set((state.workFlags||[]).map(flag=>flag.id));
+  return state.jobs.flatMap(job=>{
+    if(!job.workDate||!job.driver)return [];
+    return [['collection',job.pick,job.step<2],['delivery',job.due,job.step<4]].flatMap(([stage,time,missing])=>{
+      const scheduled=job.workDate+' '+time;
+      const id='DUE-'+job.id+'-'+job.driver+'-'+stage+'-'+scheduled;
+      if(!missing||scheduled>=present||logged.has(id))return [];
+      return [{id,worker:job.driver,jobId:job.id,kind:'Scheduled '+stage+' unconfirmed',scheduled,at:now}];
+    });
+  });
+}
 function pauseTracking(state,id){
   if(state.livePositions?.[id])state.livePositions[id]={...state.livePositions[id],sharing:false};
   for(const job of state.jobs){
@@ -205,8 +219,8 @@ function workAction(state,user,input,now){
       workFlag(state,user,job.step===1?'Collection unconfirmed at clock-off':'Delivery unconfirmed at clock-off',now,job.id);
     }
     if(!office(user)){
-      const london=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'}).format(now);
-      const start=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'}).format(shift.inAt);
+      const london=workClock.format(now);
+      const start=workClock.format(shift.inAt);
       for(const job of state.jobs.filter(item=>item.driver===user.id&&item.step===0&&item.workDate)){
         const collection=job.workDate+' '+job.pick;
         if(collection>=start&&collection<=london)workFlag(state,user,'Scheduled collection unconfirmed at clock-off',now,job.id);
@@ -216,11 +230,13 @@ function workAction(state,user,input,now){
     return;
   }
   requireThat(user.role==='owner','Owner access required.',403);
-  const flag=state.workFlags?.find(item=>item.id===input.id);
+  const existing=state.workFlags?.find(item=>item.id===input.id);
+  const flag=existing||outstandingHandoverFlags(state,now).find(item=>item.id===input.id);
   requireThat(flag&&!flag.review,'This exception is unavailable or already reviewed.',409);
   const note=text(input.note,500);
   requireThat(note,'Record the outcome of your review.');
   flag.review={by:user.name,at:now,note};
+  if(!existing)(state.workFlags??=[]).unshift(flag);
   logEvent(state,user,'Reviewed work record',flag.id,now);
 }
 function recordRoute(state,user,point,now){
@@ -461,7 +477,7 @@ export function viewFor(state,user,presence,now=Date.now()){
     jobUpdates:office(user)?[]:(state.jobUpdates?.[user.id]||[]).filter(update=>update.kind==='reassigned'||allowed.has(update.jobId)),
     shift:currentShift(state,user.id)||null,
     shiftHistory:(state.shifts||[]).filter(shift=>user.role==='owner'||shift.user===user.id).slice(-120).reverse(),
-    workFlags:(state.workFlags||[]).filter(flag=>user.role==='owner'||flag.worker===user.id).slice(0,120),
+    workFlags:[...outstandingHandoverFlags(state,now),...(state.workFlags||[])].filter(flag=>user.role==='owner'||flag.worker===user.id).slice(0,120),
     livePositions:office(user)?Object.fromEntries(Object.entries(state.livePositions||{})
       .filter(([id,fix])=>now-fix.at<LIVE_FIX_EXPIRY&&state.users.some(person=>person.id===id&&person.active&&person.role==='driver'))
       .map(([id,{tab,...fix}])=>[id,{...fix,fresh:fix.sharing&&Boolean(currentShift(state,id))&&now-fix.at<LIVE_FIX_AGE}])):{},

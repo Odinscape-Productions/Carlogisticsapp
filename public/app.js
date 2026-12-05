@@ -257,7 +257,7 @@ function shiftsPage(){
     const minutes=Math.max(0,Math.floor(((shift.outAt||Date.now())-shift.inAt)/60000));
     return '<li class="event"><div><strong>'+esc(shift.user===data.user.id?data.user.name:name(shift.user))+'</strong><small>'+esc(date.format(shift.inAt))+' to '+esc(shift.outAt?date.format(shift.outAt):'On shift')+'</small><small>'+Math.floor(minutes/60)+'h '+(minutes%60)+'m</small></div></li>';
   }).join('');
-  const flags=(data.workFlags||[]).map(flag=>'<article class="attention-row"><div><h3>'+esc(flag.kind)+'</h3><small>'+esc(flag.worker===data.user.id?data.user.name:name(flag.worker))+' · '+esc(date.format(flag.at))+(flag.jobId?' · '+esc(flag.jobId):'')+'</small>'+
+  const flags=(data.workFlags||[]).map(flag=>'<article class="attention-row"><div><h3>'+esc(flag.kind)+'</h3><small>'+esc(flag.worker===data.user.id?data.user.name:name(flag.worker))+' · '+esc(flag.scheduled?'Due '+flag.scheduled:date.format(flag.at))+(flag.jobId?' · '+esc(flag.jobId):'')+'</small>'+
     (flag.review?'<p>'+esc(flag.review.note)+'</p><small>Reviewed by '+esc(flag.review.by)+'</small>':'')+'</div><div class="actions">'+pill(flag.review?'Reviewed':'Needs review',flag.review?'green':'amber')+
     (owner()&&!flag.review?button('Review','review-shift-flag',flag.id):'')+'</div></article>').join('');
   return intro('Shifts',data.shift?'Clocked on since '+when.format(data.shift.inAt)+'.':'You’re clocked off.',clockButton())+
