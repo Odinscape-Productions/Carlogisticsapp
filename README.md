@@ -69,7 +69,13 @@ Use **View history** in **Need attention** to see previous and new issue states,
 
 - Open **Activity** as the owner. Choose an event tab and optionally filter by staff member and inclusive UK dates. Use **Older activity** to page through saved records. Signed out records an explicit sign-out. The Staff page shows who is currently active.
 - Disabled accounts stay in the staff dropdown. **Hide from activity** removes a person from the default view. Use **Include hidden staff** to see their records and **Restore to activity** to show them again.
-- Choose **Download data** in **Staff** or after selecting a person in **Activity**. Relay downloads that person's JSON record, including activity, shifts, work exceptions, delivery records, attributed route points and mileage, support messages, incidents and attributable handover photos. Photo files are included as Base64. Passwords and session credentials are excluded. Older events without an unambiguous account match appear in All activity.
+- Choose **Download report** in **Staff**, **Activity** or **Pay** for a standalone, printable HTML file. It includes dated hours, pay estimates, job and activity records, attributable photos, and verbatim support and review conversations with names and timestamps. **Raw JSON** in Staff retains the structured records and photo bytes for import. Older events without an unambiguous account match appear in All activity.
+
+### Pay estimates
+
+- The owner chooses a staff member in **Pay** and sets an effective-dated rate. Office rates are hourly. Driver rates pay one base amount per completed delivery up to the included mileage, plus the per-mile rate on the excess. Rate changes reprice estimates from their effective date until the next rate. Earlier entries remain in the rate history.
+- Closed shifts and verified time are summarised by UK date. Open shifts are listed without a total. The owner can record missing verified time or confirm mileage where the route is missing, incomplete or reassigned. Staff can see their own estimates.
+- Missed clock-ins remain review exceptions. The owner can record and withdraw proposed adjustments with a reason, and a reference to the authority for any proposed deduction. These are listed separately from gross estimates. Relay produces records for review before payroll or accounts processing.
 
 ## Pilot scope
 
