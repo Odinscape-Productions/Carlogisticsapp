@@ -117,7 +117,7 @@
       return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
-    if(['job','step','escalate-review','review-work-flag'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
+    if(['job','step','escalate-review','review-work-flag','review-question','review-decision'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
     if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
     else if(input.action==='photo'){
       const job=allowedJob(workspace,current,input.id);
