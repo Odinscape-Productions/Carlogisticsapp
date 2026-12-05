@@ -25,10 +25,20 @@
       {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
     ].map(job=>({...job,photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
     jobs.forEach(addSampleRoute);
-    return {
-      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
-      read:{},audit:[],nextMessage:2,nextJob:1046,presence:{}
+    const state={
+      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',actorId:'taylor',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
+      read:{},audit:[],nextMessage:2,nextJob:1046,presence:{},shifts:[],nextShift:3
     };
+    const sampleShifts=[[users[1],24],[users[2],4]];
+    for(const [index,[member,hoursAgo]] of sampleShifts.entries()){
+      const id='SHIFT-'+(index+1),start=Date.now()-hoursAgo*3600000;
+      state.shifts.push({id,user:member.id,inAt:start,outAt:start+90*60000});
+      logEvent(state,member,'Signed in','',start-120000);
+      logEvent(state,member,'Clocked on',id,start);
+      logEvent(state,member,'Clocked off',id,start+90*60000);
+      logEvent(state,member,'Signed out','',start+91*60000);
+    }
+    return state;
   }
   let inMemory=fixture();
   function open(){
@@ -52,6 +62,8 @@
     }
   }
   globalThis.relayPreview=async(path,input)=>{
+    const url=new URL(path,location.href);
+    path=url.pathname;
     const workspace=open(),current=workspace.users.find(people=>people.id===actorId&&people.active);
     if(path==='/api/login'){
       const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
@@ -73,9 +85,35 @@
       const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()-120000,sharing:false}};
       return {...viewFor({...workspace,livePositions:{...sample,...workspace.livePositions}},current,presence),previewOnly:true,pushKey:null};
     }
+    if(path==='/api/activity'){
+      requireThat(current.role==='owner','Owner access required.',403);
+      const query=activityFilters(url.searchParams);
+      if(query.staff)activityAccount(workspace,current,query.staff);
+      const hidden=new Set(workspace.users.filter(person=>person.activityHidden).map(person=>person.id));
+      const rows=workspace.audit.map((item,index)=>({id:workspace.audit.length-index,...identifyActivity(workspace.users,item)})).filter(item=>{
+        if(!query.includeHidden&&(hidden.has(item.actorId)||hidden.has(item.targetId)))return false;
+        if(query.staff&&query.staff!==item.actorId&&query.staff!==item.targetId)return false;
+        if(query.before&&item.id>=query.before)return false;
+        if(query.kind==='other'?Object.values(activityTypes).includes(item.event):query.kind&&item.event!==activityTypes[query.kind])return false;
+        const day=activityDay(item.at);
+        return (!query.from||query.from<=day)&&(!query.to||day<=query.to);
+      });
+      return activityBatch(rows);
+    }
+    if(path==='/api/staff-export'){
+      const member=activityAccount(workspace,current,url.searchParams.get('staff'));
+      const activity=workspace.audit.map(item=>identifyActivity(workspace.users,item)).filter(item=>item.actorId===member.id||item.targetId===member.id);
+      const records=staffRecords(workspace,member,activity,workspace.presence[member.id]?.last);
+      const photoFiles=records.photos.flatMap(photo=>{
+        const data=workspace.jobs.find(job=>job.id===photo.jobId)?.photos.find(file=>file.id===photo.id)?.data;
+        const match=data?.match(/^data:(image\/[^;]+);base64,(.+)$/);
+        return match?[{id:photo.id,jobId:photo.jobId,type:match[1],base64:match[2]}]:[];
+      });
+      return {records,photoFiles};
+    }
     if(/^\/api\/route\/RL-\d+$/.test(path)){
       const job=allowedJob(workspace,current,path.split('/').at(-1));
-      return {points:job.trip?.points||[]};
+      return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
@@ -83,9 +121,10 @@
       const job=allowedJob(workspace,current,input.id);
       const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
       requireThat(!office(current)&&format&&['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Use a JPEG, PNG or WebP handover photo.',400);
-      job.photos.push({id:crypto.randomUUID(),stage:input.stage,extension:format[1],data:input.data,at:Date.now()});
-      clearCompletedWarning(workspace,job,current,current,Date.now());
-      logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id);
+      const at=Date.now(),id=crypto.randomUUID();
+      job.photos.push({id,stage:input.stage,extension:format[1],data:input.data,at,actorId:current.id});
+      clearCompletedWarning(workspace,job,current,current,at);
+      logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id,at,{detail:{photoId:id}});
     }else if(input.action==='staff'){
       const owner=current.role==='owner';
       requireThat(mayManage(current),'Staff management access required.',403);
@@ -100,7 +139,7 @@
       const fields={name,login,role:input.role,active:target?input.active:true,...(password?{previewPassword:password}:{})};
       if(target)Object.assign(target,fields);
       else workspace.users.push({id:crypto.randomUUID(),...fields});
-      logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name);
+      logEvent(workspace,current,!fields.active?'Disabled staff access':'Saved staff account',name,Date.now(),{targetId:target?.id||workspace.users.at(-1).id});
     }else{
       applyAction(workspace,current,input);
       if(input.action==='site'&&input.mode==='anchor'){
