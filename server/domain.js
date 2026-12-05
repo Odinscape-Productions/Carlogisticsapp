@@ -24,15 +24,14 @@ export function allowedJob(state,user,id){
   requireThat(job&&(office(user)||job.driver===user.id),'Job unavailable.',404);
   return job;
 }
-export function logEvent(state,user,event,subject='',now=Date.now()){
-  state.audit.unshift({user:user.name,event,subject,at:now});
-  state.audit=state.audit.slice(0,500);
+export function logEvent(state,user,event,subject='',now=Date.now(),details={}){
+  (state.audit??=[]).unshift({user:user.name,actorId:user.id,event,subject,at:now,...details});
 }
 export function threadFor(state,job){
   return state.threads[job.id]??={owner:'',status:'open',messages:[]};
 }
 function writeMessage(state,thread,user,side,message,now){
-  thread.messages.push({id:state.nextMessage++,name:user,side,text:message,at:now});
+  thread.messages.push({id:state.nextMessage++,name:user.name,actorId:user.id,side,text:message,at:now});
 }
 function effectiveRules(job,driver,now){
   const current=rule=>rule&&rule.until>now?rule:{};
@@ -155,6 +154,7 @@ export function editJob(state,user,input,now){
     const previousUpdates=state.jobUpdates?.[formerDriver];
     if(reassigned&&previousUpdates)state.jobUpdates[formerDriver]=previousUpdates.filter(item=>item.jobId!==job.id);
     if(reassigned){
+      (job.assignments??=[{driver:formerDriver}]).push({driver,at:now,by:user.id});
       addJobUpdate(state,formerDriver,job,'reassigned',user,[],now);
       addJobUpdate(state,driver,job,'assigned',user,[],now);
     }else addJobUpdate(state,driver,job,'changed',user,changed,now);
@@ -164,13 +164,13 @@ export function editJob(state,user,input,now){
     }
     if(reassigned){job.location='';job.check='';job.checkNote='';job.locationAt=null;if(job.trip?.lastFix)job.trip.paused=true}
     Object.assign(job,fields,{driver,detailsRevision:(job.detailsRevision||0)+1});
-    logEvent(state,user,'Edited job',job.id,now);
+    logEvent(state,user,'Edited job',job.id,now,{targetId:driver});
     return {kind:'delivery',recipients:reassigned?[formerDriver,driver]:[driver]};
   }
-  Object.assign(job,fields,{driver,detailsRevision:1});
+  Object.assign(job,fields,{driver,detailsRevision:1,assignments:[{driver,at:now,by:user.id}]});
   state.jobs.push(job);
   addJobUpdate(state,driver,job,'assigned',user,[],now);
-  logEvent(state,user,'Created job',job.id,now);
+  logEvent(state,user,'Created job',job.id,now,{targetId:driver});
   return {kind:'delivery',recipients:[driver]};
 }
 function liveFix(input){
@@ -237,7 +237,7 @@ function workAction(state,user,input,now){
   requireThat(note,'Record the outcome of your review.');
   flag.review={by:user.name,at:now,note};
   if(!existing)(state.workFlags??=[]).unshift(flag);
-  logEvent(state,user,'Reviewed work record',flag.id,now);
+  logEvent(state,user,'Reviewed work record',flag.id,now,{targetId:flag.worker});
 }
 function recordRoute(state,user,point,now){
   if(point.accuracy>75)return;
@@ -250,8 +250,9 @@ function recordRoute(state,user,point,now){
   if(gap){trip.gaps++;trip.segment++;trip.paused=false}
   const last=trip.points.at(-1);
   if(!last||gap||distance(last,point)>=Math.max(12,point.accuracy,last.accuracy)){
-    if(last&&!gap)trip.metres+=distance(last,point);
-    trip.points.push({...point,at:now,segment:trip.segment});
+    const legMetres=last&&!gap?distance(last,point):0;
+    trip.metres+=legMetres;
+    trip.points.push({...point,at:now,segment:trip.segment,driverId:user.id,legMetres});
   }
   trip.lastFix={...point,at:now};
 }
@@ -301,7 +302,7 @@ function fleetAction(state,user,input,now){
       item.status=resolving?'resolved':'acknowledged';
       const history=item.history??=[];
       history.push({status:item.status,by:user.name,note:text(input.note,700),at:now});
-      logEvent(state,user,resolving?'Resolved incident':'Acknowledged incident',item.id,now);
+      logEvent(state,user,resolving?'Resolved incident':'Acknowledged incident',item.id,now,{targetId:item.driver});
       return {kind:'incident-response',recipients:[item.driver]};
     }
   }
@@ -309,6 +310,16 @@ function fleetAction(state,user,input,now){
 export function applyAction(state,user,input,now=Date.now()){
   requireThat(input&&typeof input==='object','Invalid request.');
   const action=input.action;
+  if(action==='activity-visibility'){
+    requireThat(user.role==='owner','Owner access required.',403);
+    const person=state.users.find(candidate=>candidate.id===input.id);
+    requireThat(person,'Staff account unavailable.',404);
+    requireThat(typeof input.hidden==='boolean','Choose an activity visibility setting.');
+    if(Boolean(person.activityHidden)===input.hidden)return;
+    person.activityHidden=input.hidden;
+    logEvent(state,user,input.hidden?'Hidden from activity':'Restored to activity',person.name,now,{targetId:person.id});
+    return;
+  }
   if(['clock-in','clock-out','review-work-flag'].includes(action))return workAction(state,user,input,now);
   if(['live-position','live-stop','report-incident','acknowledge-incident','resolve-incident'].includes(action))return fleetAction(state,user,input,now);
   if(action==='job')return editJob(state,user,input,now);
@@ -368,7 +379,7 @@ export function applyAction(state,user,input,now=Date.now()){
       }else if(job.step===4)workFlag(state,user,'Delivery recorded without a route record',now,job.id);
       job.location=place;job.locationAt=now;job.check='';job.checkNote='';
       clearCompletedWarning(state,job,driver,user,now);
-      logEvent(state,user,stages[job.step],job.id,now);
+      logEvent(state,user,stages[job.step],job.id,now,{detail:{place}});
       break;
     }
     case 'check':{
@@ -377,7 +388,7 @@ export function applyAction(state,user,input,now=Date.now()){
       requireThat(place&&checkIns.includes(input.status),'Enter a location and choose a check-in status.');
       job.location=place;job.locationAt=now;job.check=input.status;job.checkNote=note;
       if(input.flag===true)changeAttention(state,job,user,{issue:note||input.status,warning:job.warning||null},job.issue?'Updated issue':'Raised issue',input.status,now);
-      logEvent(state,user,'Parked check-in',job.id,now);
+      logEvent(state,user,'Parked check-in',job.id,now,{detail:{place,status:input.status,note}});
       break;
     }
     case 'site':
@@ -415,7 +426,8 @@ export function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       if(!thread.owner&&!isDriver)thread.owner=user.id;
       thread.status=thread.owner?'claimed':'open';
-      writeMessage(state,thread,user.name,isDriver?'driver':'office',message,now);
+      writeMessage(state,thread,user,isDriver?'driver':'office',message,now);
+      logEvent(state,user,'Sent support message',job.id,now);
       break;
     }
     case 'read':{
@@ -431,11 +443,13 @@ export function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       requireThat(thread.status!=='claimed'||thread.owner===user.id,'Another team member has picked up this conversation.',409);
       thread.owner=user.id;thread.status='claimed';
+      logEvent(state,user,'Picked up support conversation',job.id,now);
       break;
     }
     case 'close-chat':{
       requireThat(!isDriver,'Office access required.',403);
       threadFor(state,job).status='closed';
+      logEvent(state,user,'Closed support conversation',job.id,now);
       break;
     }
     case 'escalate':{
@@ -443,12 +457,13 @@ export function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       if(thread.status==='closed')thread.owner='';
       thread.status=thread.owner?'claimed':'open';
-      writeMessage(state,thread,user.name,'driver','Office assistance requested.',now);
+      writeMessage(state,thread,user,'driver','Office assistance requested.',now);
+      logEvent(state,user,'Requested office assistance',job.id,now);
       break;
     }
     case 'assist':
       requireThat(isDriver,'Driver access required.',403);
-      writeMessage(state,threadFor(state,job),'Relay job help','assistant','Delivery to '+job.to+' by '+job.due+'. Check collection confirmation and take a photo before leaving. If you need a decision, ask the office.',now);
+      writeMessage(state,threadFor(state,job),{name:'Relay job help'},'assistant','Delivery to '+job.to+' by '+job.due+'. Check collection confirmation and take a photo before leaving. If you need a decision, ask the office.',now);
       break;
     default: requireThat(false,'Unknown action.',404);
   }
@@ -463,16 +478,17 @@ export function viewFor(state,user,presence,now=Date.now()){
     jobs:jobs.map(job=>{
       const driver=state.users.find(person=>person.id===job.driver);
       const trip=job.trip?{startedAt:job.trip.startedAt,endedAt:job.trip.endedAt,metres:job.trip.metres,gaps:job.trip.gaps,pointCount:job.trip.points.length}:undefined;
-      return {...job,trip,attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
+      return {...job,trip,assignments:undefined,photos:job.photos.map(({actorId,...photo})=>photo),attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
         site:undefined,siteState:undefined,siteConfigured:Boolean(job.site),override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
         outstanding:outstanding(job,driver,now)};
     }),
     people:state.users.filter(person=>office(user)||person.id===user.id).map(person=>({
       id:person.id,name:person.name,role:person.role,active:person.active,
       ...(mayManage(user)?{login:person.login}:{}),activeNow:presence[person.id]?.active===true,clockedOn:Boolean(currentShift(state,person.id)),
-      lastSeen:presence[person.id]?.last||null,...(user.role==='owner'?{override:person.override}:{})
+      lastSeen:presence[person.id]?.last||null,...(user.role==='owner'?{override:person.override,activityHidden:person.activityHidden===true}:{})
     })),
-    threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))),
+    threads:Object.fromEntries(Object.entries(state.threads).filter(([id])=>allowed.has(id))
+      .map(([id,thread])=>[id,{...thread,messages:thread.messages.map(({actorId,...message})=>message)}])),
     read:state.read[user.id]||{},
     jobUpdates:office(user)?[]:(state.jobUpdates?.[user.id]||[]).filter(update=>update.kind==='reassigned'||allowed.has(update.jobId)),
     shift:currentShift(state,user.id)||null,
@@ -482,7 +498,7 @@ export function viewFor(state,user,presence,now=Date.now()){
       .filter(([id,fix])=>now-fix.at<LIVE_FIX_EXPIRY&&state.users.some(person=>person.id===id&&person.active&&person.role==='driver'))
       .map(([id,{tab,...fix}])=>[id,{...fix,fresh:fix.sharing&&Boolean(currentShift(state,id))&&now-fix.at<LIVE_FIX_AGE}])):{},
     incidents:(state.incidents||[]).filter(item=>office(user)||item.driver===user.id).slice(0,100),
-    audit:user.role==='owner'?state.audit.slice(0,100):[]
+    audit:user.role==='owner'?(state.audit||[]).slice(0,100):[]
   };
 }
 
