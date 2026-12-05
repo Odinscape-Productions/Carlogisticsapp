@@ -10,6 +10,18 @@ const map=read('../public/fleet-map.js').replace(/^export /gm,'');
 const previewSource='{\n'+domain+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
 
+test('fleet map fits the viewport to the driver locations',()=>{
+  const translate=runInNewContext(map+'\n({project,unproject,fit:points=>{chooseView(points,640,420);return centre}});');
+  const point={lat:53.383,lon:-1.466};
+  const pixels=translate.project(point,7);
+  const restored=translate.unproject(pixels.x,pixels.y,7);
+  assert.ok(Math.abs(restored.lon-point.lon)<0.00001);
+  assert.ok(Math.abs(restored.lat-point.lat)<0.00001);
+  const centre=translate.fit([point,{lat:53.52,lon:-1.13}]);
+  assert.ok(centre.lon>-1.466&&centre.lon<-1.13);
+  assert.ok(centre.lat>53.383&&centre.lat<53.52);
+});
+
 function browser(storage,{notification='default',locationDenied=false}={}){
   const notices=[],root={innerHTML:'',querySelector:()=>null,addEventListener(){}};
   const modal={open:false,innerHTML:'',showModal(){this.open=true},close(){this.open=false}};

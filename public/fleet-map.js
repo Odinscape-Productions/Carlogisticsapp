@@ -11,7 +11,7 @@ function project(point,level){
 }
 function unproject(x,y,level){
   const size=tileSize*2**level;
-  return {lon:((x/size*360+180)%360+360)%360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*y/size)))*180/Math.PI};
+  return {lon:((x/size*360)%360+360)%360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*y/size)))*180/Math.PI};
 }
 function chooseView(points,width,height){
   if(!points.length){centre=defaultCentre;zoom=7;return}
