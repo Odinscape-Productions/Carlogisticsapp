@@ -231,12 +231,95 @@ export function reviewItems(state,now,includeOverdue=true){
       recordId:incident.id,description:incident.where||incident.details,at:incident.at,resolved,
       by:resolved?response?.by:'',note:resolved?response?.note:'',resolvedAt:resolved?response?.at:null,acknowledged:incident.status==='acknowledged'});
   }
-  return items.map(item=>({...item,escalation:state.reviewEscalations?.[item.id]}));
+  const conversations=state.reviewConversations||{};
+  const present=new Set(items.map(item=>item.id));
+  for(const conversation of Object.values(conversations)){
+    if(!present.has(conversation.item.id))items.push({...conversation.item,resolved:true});
+  }
+  return items.map(item=>{
+    const discussion=conversations[item.id];
+    const last=discussion?.messages.at(-1),decision=discussion?.decision;
+    return {...item,escalation:state.reviewEscalations?.[item.id],recordResolved:item.resolved,
+      staffId:discussion?.item.staffId||item.staffId,
+      resolved:decision?item.resolved:discussion?false:item.resolved,
+      by:decision?.by||item.by,note:decision?.note||item.note,resolvedAt:decision?.at||item.resolvedAt,
+      decision:decision?.outcome,discussion:last?{side:last.side,replyId:discussion.messages.findLast(message=>message.side==='driver')?.id}:undefined};
+  });
+}
+const reviewDecisions=['Confirmed with driver','Evidence verified','Process guidance given','No further action'];
+function reviewAction(state,user,input,now){
+  const action=input.action;
+  let discussion=Object.hasOwn(state.reviewConversations||{},input.id)?state.reviewConversations[input.id]:null;
+  if(action==='review-read'||action==='review-reply'){
+    requireThat(!office(user)&&discussion?.item.staffId===user.id&&discussion.messages.length,'Review request unavailable.',404);
+    if(action==='review-read'){
+      requireThat(Number.isSafeInteger(input.through)&&input.through>0&&input.through<=discussion.messages.length,'Invalid review receipt.');
+      discussion.readThrough=Math.max(discussion.readThrough||0,input.through);
+      return;
+    }
+    requireThat(!discussion.decision,'This review is closed.',409);
+  }else requireThat(office(user),'Office access required.',403);
+  const item=reviewItems(state,now).find(candidate=>candidate.id===input.id);
+  requireThat(item&&!item.resolved,'This review is no longer active.',409);
+  if(action==='review-decision'){
+    const note=text(input.note,700);
+    requireThat(reviewDecisions.includes(input.outcome)&&note,'Choose a decision and record your reasoning.');
+    requireThat(discussion?.messages.at(-1)?.side!=='office'||input.withoutReply===true,'Wait for the driver, or confirm why you are closing without a reply.',409);
+    if(!item.recordResolved){
+      if(item.type==='work')workAction(state,user,{action:'review-work-flag',id:item.recordId,note},now);
+      if(item.type==='job'){
+        const job=allowedJob(state,user,item.jobId);
+        applyAction(state,user,{action:'resolve',id:item.jobId,revision:input.revision,note},now);
+      }
+      if(item.type==='incident')fleetAction(state,user,{action:'resolve-incident',id:item.recordId,note},now);
+      if(item.type==='support')applyAction(state,user,{action:'close-chat',id:item.jobId},now);
+    }
+    discussion??=startReviewDiscussion(state,item);
+    if(discussion.decision)(discussion.pastDecisions??=[]).push(discussion.decision);
+    discussion.decision={by:user.name,actorId:user.id,at:now,outcome:input.outcome,note,withoutReply:input.withoutReply===true};
+    logEvent(state,user,'Recorded review decision',item.jobId||item.recordId,now,{targetId:item.staffId,detail:{outcome:input.outcome,note,reviewId:item.id}});
+    return item.type==='incident'&&!item.recordResolved?{kind:'incident-response',recipients:[item.staffId]}:undefined;
+  }
+  const message=text(input.message,1200);
+  requireThat(message,'Write a message first.');
+  const driver=state.users.find(person=>person.id===item.staffId&&person.active&&person.role==='driver');
+  requireThat(driver,'The driver account is unavailable.',409);
+  discussion??=startReviewDiscussion(state,item);
+  const side=action==='review-reply'?'driver':'office';
+  if(side==='office'&&discussion.decision){
+    (discussion.pastDecisions??=[]).push(discussion.decision);
+    delete discussion.decision;
+  }
+  discussion.messages.push({id:discussion.messages.length+1,actorId:user.id,by:user.name,side,text:message,at:now});
+  logEvent(state,user,side==='driver'?'Replied to review':'Asked driver about review',item.jobId||item.recordId,now,
+    {targetId:driver.id,detail:{reviewId:item.id}});
+  return side==='driver'?{kind:'office-review-reply',recipients:officeReviewRecipients(state)}:{kind:'review-question',recipients:[driver.id]};
+}
+function startReviewDiscussion(state,item){
+  const {id,type,title,jobId,staffId,recordId,description,at}=item;
+  return (state.reviewConversations??={})[id]={item:{id,type,title,jobId,staffId,recordId,description,at},messages:[]};
+}
+function driverReadiness(state,user,now){
+  const shift=currentShift(state,user.id),fix=state.livePositions?.[user.id];
+  if(!shift)return 'off-shift';
+  if(!fix?.sharing||fix.at<shift.inAt||now-fix.at>=LIVE_FIX_AGE)return 'location';
+  return '';
 }
 export function reviewClock(state,now){
   const overdue=rememberOverdueReviews(state,now);
   const events=overdue?[{kind:'office-review',recipients:officeReviewRecipients(state)}]:[];
   let changed=Boolean(overdue);
+  for(const driver of state.users.filter(user=>user.active&&user.role==='driver')){
+    const moving=state.jobs.some(job=>job.driver===driver.id&&job.step>0&&job.step<4&&now-(job.locationAt||job.trip?.startedAt||0)<12*60*60_000);
+    const problem=moving?driverReadiness(state,driver,now):'';
+    const previous=state.driverReadinessAlerts?.[driver.id]||'';
+    if(problem===previous)continue;
+    changed=true;
+    if(problem){
+      (state.driverReadinessAlerts??={})[driver.id]=problem;
+      events.push({kind:problem==='off-shift'?'driver-off-shift':'driver-location',recipients:[driver.id]});
+    }else delete state.driverReadinessAlerts[driver.id];
+  }
   for(const person of state.users.filter(user=>user.active&&user.role==='owner')){
     const shift=currentShift(state,person.id);
     if(!shift)continue;
@@ -366,6 +449,7 @@ function fleetAction(state,user,input,now){
 export function applyAction(state,user,input,now=Date.now()){
   requireThat(input&&typeof input==='object','Invalid request.');
   const action=input.action;
+  if(['review-question','review-reply','review-read','review-decision'].includes(action))return reviewAction(state,user,input,now);
   if(action==='escalate-review'){
     requireThat(office(user)&&user.role!=='owner','Only office staff can escalate a review to the owner.',403);
     const item=reviewItems(state,now).find(candidate=>candidate.id===input.id);
@@ -429,6 +513,9 @@ export function applyAction(state,user,input,now=Date.now()){
       const place=text(input.location,100);
       requireThat(place,'Enter a town, city or village.');
       const shift=currentShift(state,user.id);
+      const readiness=job.step<3?driverReadiness(state,user,now):'';
+      requireThat(!readiness||input.readinessAcknowledged===readiness,
+        readiness==='off-shift'?'Clock on or confirm you are recording this status while clocked off.':'Share a current location or confirm you are continuing without it.',409);
       if(job.step===1){
         requireThat(!state.jobs.some(item=>item!==job&&item.driver===user.id&&item.step>=2&&item.step<4&&item.trip&&!item.trip.endedAt),'Complete the active delivery before logging another collection.',409);
         job.trip={startedAt:now,points:[],metres:0,gaps:0,segment:0};
@@ -439,6 +526,10 @@ export function applyAction(state,user,input,now=Date.now()){
       }
       job.step++;
       if(!shift)workFlag(state,user,stages[job.step]+' recorded while clocked off',now,job.id);
+      if(readiness==='location'&&job.step>=2){
+        const kind='Location sharing unavailable at collection or departure';
+        if(!state.workFlags?.some(flag=>flag.kind===kind&&flag.worker===user.id&&flag.jobId===job.id&&!flag.review))workFlag(state,user,kind,now,job.id);
+      }
       if(job.step===4&&job.trip){
         const trip=job.trip;
         trip.endedAt=now;
@@ -447,7 +538,7 @@ export function applyAction(state,user,input,now=Date.now()){
       }else if(job.step===4)workFlag(state,user,'Delivery recorded without a route record',now,job.id);
       job.location=place;job.locationAt=now;job.check='';job.checkNote='';
       clearCompletedWarning(state,job,driver,user,now);
-      logEvent(state,user,stages[job.step],job.id,now,{detail:{place}});
+      logEvent(state,user,stages[job.step],job.id,now,{detail:{place,...(readiness?{readiness}:{})}});
       break;
     }
     case 'check':{
@@ -569,6 +660,11 @@ export function viewFor(state,user,presence,now=Date.now()){
     shiftHistory:(state.shifts||[]).filter(shift=>user.role==='owner'||shift.user===user.id).slice(-120).reverse(),
     workFlags:[...outstandingHandoverFlags(state,now),...(state.workFlags||[])].filter(flag=>office(user)||flag.worker===user.id).slice(0,120),
     reviews,
+    reviewDecisions:office(user)?reviewDecisions:[],
+    reviewDiscussions:Object.values(state.reviewConversations||{}).filter(item=>office(user)||item.item.staffId===user.id&&item.messages.length)
+      .map(({item,messages,decision,readThrough})=>({id:item.id,title:item.title,jobId:item.jobId,staffId:item.staffId,
+        messages:messages.map(({actorId,...message})=>message),readThrough:readThrough||0,closed:Boolean(decision),...(office(user)?{decision}:{})})),
+    driverReadiness:office(user)?'':driverReadiness(state,user,now),
     reviewDigest:user.role==='owner'&&unresolved&&shift?.reviewDigest&&now-shift.reviewDigest.at<REVIEW_INTERVAL?shift.reviewDigest:null,
     livePositions:office(user)?Object.fromEntries(Object.entries(state.livePositions||{})
       .filter(([id,fix])=>now-fix.at<LIVE_FIX_EXPIRY&&state.users.some(person=>person.id===id&&person.active&&person.role==='driver'))
