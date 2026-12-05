@@ -31,7 +31,7 @@ The same container can run on another Node/Docker host with a persistent writabl
 1. In an office browser session, create or open a movement and review its client and contact details under **Vehicles**. Switch to **Support**, then choose **Go available**.
 2. In a separate browser profile or device, sign in as `driver`. Open an assigned job. From **Job support**, request office help. Check the office unread badge and reply from the shared inbox. The driver's unread badge updates in the other session.
 3. Start collection on the sample Ford Focus and enter a place name. Choose **Simulate arrival** followed by **Simulate departure** before confirming collection or attaching a photo. Both roles see what is missing. Confirm collection and add a photo to clear the completed warning.
-4. Sign in separately as the owner. Under **Staff**, check recent activity and presence. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
+4. Sign in separately as the owner. Check presence under **Staff** and filter the event history under **Activity**. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
 5. Complete delivery from the driver account. The office can download handover photos and see the completed move in the vehicle history.
 
 ### Driver job updates
@@ -51,6 +51,12 @@ In **Updates**, drivers can see what changed, including the previous and new add
 ### Issues and resolution history
 
 **Need attention** has Open and Resolved views. Use **View history** to see the previous and new issue states, who made the change, and any notes. When resolving an issue, use **What was done?** to record the fix. The owner can undo the latest edit or resolution by choosing **Undo last change**. Undo restores the previous issue state and appears in the history alongside the original change. Newer changes, job status updates, check-ins and photos are protected from accidental overwrite.
+
+### Staff activity and downloads
+
+- Open **Activity** as the owner. Choose an event tab and optionally filter by staff member and inclusive UK dates. Use **Older activity** to page through saved records. Signed out records an explicit sign-out. The Staff page shows who is currently active.
+- Disabled accounts stay in the staff dropdown. **Hide from activity** removes a person from the default view. Use **Include hidden staff** to see their records and **Restore to activity** to show them again.
+- Choose **Download data** in **Staff** or after selecting a person in **Activity**. Relay downloads that person's JSON record, including activity, shifts, work exceptions, delivery records, attributed route points and mileage, support messages, incidents and attributable handover photos. Photo files are included as Base64. Passwords and session credentials are excluded. Older events without an unambiguous account match appear in All activity.
 
 ## Pilot scope
 
