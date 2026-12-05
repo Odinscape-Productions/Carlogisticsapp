@@ -7,6 +7,7 @@ export const STALE = 5 * 60_000;
 export const LIVE_FIX_AGE=75_000;
 export const LIVE_FIX_EXPIRY=24*60*60_000;
 const ROUTE_GAP=90_000;
+const REVIEW_INTERVAL=30*60_000;
 const workClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'});
 const checkIns=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
 
@@ -195,6 +196,60 @@ function outstandingHandoverFlags(state,now){
     });
   });
 }
+export function rememberOverdueReviews(state,now){
+  const flags=outstandingHandoverFlags(state,now);
+  if(flags.length)(state.workFlags??=[]).unshift(...flags);
+  return flags.length;
+}
+export const officeReviewRecipients=state=>state.users.filter(person=>person.active&&['office','admin'].includes(person.role)).map(person=>person.id);
+export function reviewItems(state,now,includeOverdue=true){
+  const items=[];
+  for(const job of state.jobs){
+    const history=job.attentionHistory||[],latest=history.at(-1);
+    const open=Boolean(job.issue||job.warning);
+    if(open||latest){
+      const started=history.findLast(event=>event.kind!=='Undid issue change'&&!(event.before.issue||event.before.warning)&&(event.after.issue||event.after.warning));
+      // Undo restores the original case and its history.
+      const id='job:'+job.id+':'+(started?.revision||0);
+      items.push({id,type:'job',title:job.car,jobId:job.id,staffId:job.driver,
+        description:job.issue||job.warning?.text||latest?.before.issue||latest?.before.warning?.text,
+        at:started?.at||job.warning?.at||latest?.at,resolved:!open,by:open?'':latest?.by,note:open?'':latest?.note,resolvedAt:open?null:latest?.at});
+    }
+    const request=state.threads?.[job.id]?.officeRequest;
+    if(request)items.push({id:'support:'+job.id+':'+request.at,type:'support',title:'Office assistance requested',jobId:job.id,
+      staffId:request.driver,at:request.at,resolved:Boolean(request.resolvedAt),by:request.by,resolvedAt:request.resolvedAt});
+  }
+  const workFlags=includeOverdue?[...(state.workFlags||[]),...outstandingHandoverFlags(state,now)]:state.workFlags||[];
+  for(const flag of workFlags){
+    items.push({id:'work:'+flag.id,type:'work',title:flag.kind,jobId:flag.jobId,staffId:flag.worker,at:flag.at,recordId:flag.id,
+      description:flag.scheduled?'Scheduled for '+flag.scheduled:'',resolved:Boolean(flag.review),by:flag.review?.by,note:flag.review?.note,resolvedAt:flag.review?.at});
+  }
+  for(const incident of state.incidents||[]){
+    const response=incident.history?.at(-1),resolved=incident.status==='resolved';
+    items.push({id:'incident:'+incident.id,type:'incident',title:incident.kind,jobId:incident.jobId,staffId:incident.driver,
+      recordId:incident.id,description:incident.where||incident.details,at:incident.at,resolved,
+      by:resolved?response?.by:'',note:resolved?response?.note:'',resolvedAt:resolved?response?.at:null,acknowledged:incident.status==='acknowledged'});
+  }
+  return items.map(item=>({...item,escalation:state.reviewEscalations?.[item.id]}));
+}
+export function reviewClock(state,now){
+  const overdue=rememberOverdueReviews(state,now);
+  const events=overdue?[{kind:'office-review',recipients:officeReviewRecipients(state)}]:[];
+  let changed=Boolean(overdue);
+  for(const person of state.users.filter(user=>user.active&&user.role==='owner')){
+    const shift=currentShift(state,person.id);
+    if(!shift)continue;
+    const slot=Math.floor((now-shift.inAt)/REVIEW_INTERVAL);
+    if(slot<1||slot<=(shift.reviewDigestSlot||0))continue;
+    changed=true;shift.reviewDigestSlot=slot;
+    const count=reviewItems(state,now,false).filter(item=>!item.resolved).length;
+    if(count){
+      shift.reviewDigest={id:shift.id+':'+slot,at:now,count};
+      events.push({kind:'owner-digest',recipients:[person.id],count});
+    }else delete shift.reviewDigest;
+  }
+  return {changed,events};
+}
 function pauseTracking(state,id){
   if(state.livePositions?.[id])state.livePositions[id]={...state.livePositions[id],sharing:false};
   for(const job of state.jobs){
@@ -229,7 +284,7 @@ function workAction(state,user,input,now){
     logEvent(state,user,'Clocked off',shift.id,now);
     return;
   }
-  requireThat(user.role==='owner','Owner access required.',403);
+  requireThat(office(user),'Office access required.',403);
   const existing=state.workFlags?.find(item=>item.id===input.id);
   const flag=existing||outstandingHandoverFlags(state,now).find(item=>item.id===input.id);
   requireThat(flag&&!flag.review,'This exception is unavailable or already reviewed.',409);
@@ -290,7 +345,7 @@ function fleetAction(state,user,input,now){
       const item={id:'INC-'+state.nextIncident++,driver:user.id,kind,details,where,fix,jobId:job?.id||'',status:'open',at:now};
       incidents.unshift(item);
       logEvent(state,user,'Reported '+kind.toLowerCase(),item.id,now);
-      return {kind:'incident',recipients:state.users.filter(person=>person.active&&office(person)).map(person=>person.id)};
+      return;
     }
     case 'acknowledge-incident':
     case 'resolve-incident':{
@@ -310,6 +365,18 @@ function fleetAction(state,user,input,now){
 export function applyAction(state,user,input,now=Date.now()){
   requireThat(input&&typeof input==='object','Invalid request.');
   const action=input.action;
+  if(action==='escalate-review'){
+    requireThat(office(user)&&user.role!=='owner','Only office staff can escalate a review to the owner.',403);
+    const item=reviewItems(state,now).find(candidate=>candidate.id===input.id);
+    requireThat(item&&!item.resolved&&!item.escalation,'This item is unavailable, resolved or already escalated.',409);
+    const owners=state.users.filter(person=>person.active&&person.role==='owner').map(person=>person.id);
+    requireThat(owners.length,'An active owner account is required.',409);
+    const note=text(input.note,500);
+    requireThat(note,'Explain what the owner needs to review.');
+    (state.reviewEscalations??={})[item.id]={by:user.name,actorId:user.id,at:now,note};
+    logEvent(state,user,'Escalated review to owner',item.jobId||item.recordId||item.id,now,{targetId:owners[0],detail:{note,reviewId:item.id}});
+    return {kind:'owner-review',recipients:owners};
+  }
   if(action==='activity-visibility'){
     requireThat(user.role==='owner','Owner access required.',403);
     const person=state.users.find(candidate=>candidate.id===input.id);
@@ -448,7 +515,9 @@ export function applyAction(state,user,input,now=Date.now()){
     }
     case 'close-chat':{
       requireThat(!isDriver,'Office access required.',403);
-      threadFor(state,job).status='closed';
+      const thread=threadFor(state,job);
+      thread.status='closed';
+      if(thread.officeRequest&&!thread.officeRequest.resolvedAt)Object.assign(thread.officeRequest,{resolvedAt:now,by:user.name});
       logEvent(state,user,'Closed support conversation',job.id,now);
       break;
     }
@@ -457,6 +526,7 @@ export function applyAction(state,user,input,now=Date.now()){
       const thread=threadFor(state,job);
       if(thread.status==='closed')thread.owner='';
       thread.status=thread.owner?'claimed':'open';
+      if(!thread.officeRequest||thread.officeRequest.resolvedAt)thread.officeRequest={at:now,driver:user.id};
       writeMessage(state,thread,user,'driver','Office assistance requested.',now);
       logEvent(state,user,'Requested office assistance',job.id,now);
       break;
@@ -471,6 +541,9 @@ export function applyAction(state,user,input,now=Date.now()){
 export function viewFor(state,user,presence,now=Date.now()){
   const jobs=state.jobs.filter(job=>office(user)||job.driver===user.id);
   const allowed=new Set(jobs.map(job=>job.id));
+  const shift=currentShift(state,user.id)||null;
+  const reviews=office(user)?reviewItems(state,now):[];
+  const unresolved=reviews.filter(item=>!item.resolved).length;
   return {
     user:{id:user.id,name:user.name,role:user.role,available:user.available===true},
     demo:state.demo,
@@ -491,9 +564,11 @@ export function viewFor(state,user,presence,now=Date.now()){
       .map(([id,thread])=>[id,{...thread,messages:thread.messages.map(({actorId,...message})=>message)}])),
     read:state.read[user.id]||{},
     jobUpdates:office(user)?[]:(state.jobUpdates?.[user.id]||[]).filter(update=>update.kind==='reassigned'||allowed.has(update.jobId)),
-    shift:currentShift(state,user.id)||null,
+    shift,
     shiftHistory:(state.shifts||[]).filter(shift=>user.role==='owner'||shift.user===user.id).slice(-120).reverse(),
-    workFlags:[...outstandingHandoverFlags(state,now),...(state.workFlags||[])].filter(flag=>user.role==='owner'||flag.worker===user.id).slice(0,120),
+    workFlags:[...outstandingHandoverFlags(state,now),...(state.workFlags||[])].filter(flag=>office(user)||flag.worker===user.id).slice(0,120),
+    reviews,
+    reviewDigest:user.role==='owner'&&unresolved&&shift?.reviewDigest&&now-shift.reviewDigest.at<REVIEW_INTERVAL?shift.reviewDigest:null,
     livePositions:office(user)?Object.fromEntries(Object.entries(state.livePositions||{})
       .filter(([id,fix])=>now-fix.at<LIVE_FIX_EXPIRY&&state.users.some(person=>person.id===id&&person.active&&person.role==='driver'))
       .map(([id,{tab,...fix}])=>[id,{...fix,fresh:fix.sharing&&Boolean(currentShift(state,id))&&now-fix.at<LIVE_FIX_AGE}])):{},
