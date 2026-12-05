@@ -21,7 +21,7 @@ let activityFilter=new URLSearchParams(),activityCursors=[0],activityRecords=nul
 const initialScreen=new URLSearchParams(location.search).get('screen');
 const notificationScreens=['jobs','support','updates','device','live','attention'];
 const seen=new Set(),seenJobUpdates=new Set();
-const seenIncidents=new Set(),seenReviews=new Set();
+const seenIncidents=new Set(),seenReviews=new Map();
 let liveTimer=null,liveGeneration=0,liveWrite=null,lastLiveError='',lastSuccessfulLive=0,incidentFix=null;
 let selectedDriver='',fleetTrip=null;
 let sampleMovement=0;
@@ -894,12 +894,12 @@ function updateView(force){
 }
 function announceReviews(initial){
   if(!inOffice())return false;
-  const keyFor=item=>owner()?item.id+':'+item.escalation.at:item.id;
+  const timestamp=item=>owner()?item.escalation.at:item.warningAt;
   const open=reviewAlertItems();
-  const added=open.filter(item=>!seenReviews.has(keyFor(item)));
+  const added=open.filter(item=>!seenReviews.has(item.id)||(timestamp(item)&&timestamp(item)!==seenReviews.get(item.id)));
   if(!owner())seenReviews.clear();
   const known=owner()?data.reviews.filter(item=>item.escalation):open;
-  known.forEach(item=>seenReviews.add(keyFor(item)));
+  known.forEach(item=>seenReviews.set(item.id,timestamp(item)));
   if(!initial&&added.length){
     const message=owner()?'Office escalated '+added.length+' '+(added.length===1?'item':'items')+' for your review.':
       added.some(item=>item.type==='incident')?'A driver incident needs a response.':added.length+' new '+(added.length===1?'item needs':'items need')+' review.';
