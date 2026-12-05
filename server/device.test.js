@@ -44,14 +44,14 @@ test('map gestures support dragging, pinch zoom, wheel zoom and keyboard control
 });
 
 function browser(storage,{notification='default',locationDenied=false}={}){
-  const notices=[],root={innerHTML:'',querySelector:()=>null,addEventListener(){}};
+  const notices=[],root={innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
   const modal={open:false,innerHTML:'',showModal(){this.open=true},close(){this.open=false}};
   const toast={textContent:''};
   const permission={state:'prompt',addEventListener(){}};
   let notificationRequests=0,locationRequests=0,watches=0;
   const registration={showNotification:async(title,options)=>notices.push({title,...options})};
   const client=runInNewContext(previewSource+
-    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById});',{
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,chooseWorkspaceDesign});',{
     document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
     window:{addEventListener(){}},navigator:{
       onLine:true,
@@ -70,7 +70,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
     setInterval(){},clearInterval(){},setTimeout(){},clearTimeout(){}
   });
   return {
-    client,notices,toast,
+    client,notices,toast,root,
     stats:()=>({notificationRequests,locationRequests,watches}),
     async signIn(login){
       await client.refresh(true);
@@ -79,6 +79,25 @@ function browser(storage,{notification='default',locationDenied=false}={}){
     }
   };
 }
+
+test('the four workspace designs select distinct dashboard layouts on the same dataset',async()=>{
+  const storage=new Map(),demo=browser(storage);
+  await demo.client.refresh(true);
+  for(const label of ['Dispatch','Control Room','Ledger','Field'])assert.match(demo.root.innerHTML,new RegExp('<strong>'+label+'</strong>'));
+  demo.client.chooseWorkspaceDesign('ledger');
+  await demo.signIn('owner');
+  const order=()=>[...demo.root.innerHTML.matchAll(/class="overview-(stats|board|schedule|reviews)"/g)].map(match=>match[1]);
+  assert.deepEqual(order(),['stats','schedule','reviews','board']);
+  demo.client.chooseWorkspaceDesign('command');
+  assert.deepEqual(order(),['stats','board','schedule','reviews']);
+  demo.client.chooseWorkspaceDesign('dispatch');
+  assert.deepEqual(order(),['stats','board','reviews','schedule']);
+  demo.client.chooseWorkspaceDesign('field');
+  assert.deepEqual(order(),['stats','reviews','schedule','board']);
+  assert.match(demo.root.innerHTML,/class="field-deliveries"/);
+  assert.equal(storage.get('relay-device-design'),'field');
+  assert.ok(demo.client.jobById('RL-1045'));
+});
 
 test('preview asks for permissions, shows local update alerts and keeps GPS coordinates out of browser storage',async()=>{
   const storage=new Map(),driver=browser(storage),office=browser(storage);
@@ -103,7 +122,8 @@ test('preview asks for permissions, shows local update alerts and keeps GPS coor
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(driver.notices.at(-1).data.screen,'updates');
   assert.doesNotMatch(driver.notices.at(-1).body,/Ford Focus|17:00|Doncaster/);
-  await driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley'});
+  await assert.rejects(driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley'}),/Clock on or confirm/);
+  await driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley',readinessAcknowledged:'off-shift'});
   await driver.client.api('/api/action',{action:'clock-in'});
   await driver.client.refresh(true);
   await driver.client.toggleGPS(driver.client.jobById(job.id));
@@ -136,7 +156,7 @@ test('simulated driver failures alert the office and stay quiet for the owner un
   await owner.signIn('owner');
   const id='RL-1045';
   await driver.client.api('/api/action',{action:'clock-in'});
-  await driver.client.api('/api/action',{action:'step',id,from:0,location:'Barnsley'});
+  await driver.client.api('/api/action',{action:'step',id,from:0,location:'Barnsley',readinessAcknowledged:'location'});
   await driver.client.api('/api/action',{action:'site',id,mode:'arrive'});
   await driver.client.api('/api/action',{action:'site',id,mode:'leave'});
   await office.client.refresh(true);
@@ -145,10 +165,18 @@ test('simulated driver failures alert the office and stay quiet for the owner un
   assert.equal(owner.toast.textContent,'');
   const review=(await office.client.api('/api/state')).reviews.find(item=>item.jobId===id);
   assert.match(review.description,/Left collection site/);
+  await office.client.api('/api/action',{action:'review-question',id:review.id,message:'Why was the checklist incomplete?'});
+  await driver.client.refresh(true);
+  assert.match(driver.toast.textContent,/office asked about a review/);
+  await driver.client.api('/api/action',{action:'review-reply',id:review.id,message:'Reception asked me to use the other entrance.'});
+  await office.client.refresh(true);
+  assert.match(office.toast.textContent,/driver replied to a review/);
+  await owner.client.refresh(true);
+  assert.equal(owner.toast.textContent,'');
   await office.client.api('/api/action',{action:'escalate-review',id:review.id,note:'Review a client exception.'});
   await owner.client.refresh(true);
   assert.match(owner.toast.textContent,/Office escalated 1 item/);
-  await office.client.api('/api/action',{action:'resolve',id,revision:1,note:'Confirmed the handover with the driver.'});
+  await office.client.api('/api/action',{action:'review-decision',id:review.id,revision:1,outcome:'Confirmed with driver',note:'Confirmed the handover with the driver.'});
   const resolved=(await owner.client.api('/api/state')).reviews.find(item=>item.id===review.id);
   assert.equal(resolved.resolved,true);
   assert.equal(resolved.by,'Morgan Ellis');
