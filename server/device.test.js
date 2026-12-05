@@ -22,6 +22,26 @@ test('fleet map fits the viewport to the driver locations',()=>{
   assert.ok(centre.lat>53.383&&centre.lat<53.52);
 });
 
+test('map gestures support dragging, pinch zoom, wheel zoom and keyboard controls',()=>{
+  const mapTools=runInNewContext(map+'\n({bindFleetMap,view:()=>({centre,zoom})});');
+  const events={};
+  mapTools.bindFleetMap({addEventListener:(type,fn)=>events[type]=fn,setPointerCapture(){},
+    getBoundingClientRect:()=>({left:0,top:0,width:600,height:400})},()=>{});
+  const pointer=(pointerId,clientX,clientY)=>({pointerId,clientX,clientY,pointerType:'touch'});
+  events.pointerdown(pointer(1,200,200));
+  events.pointermove(pointer(1,235,200));
+  assert.ok(mapTools.view().centre.lon<-1.5);
+  events.pointerdown(pointer(2,300,200));
+  events.pointermove(pointer(2,375,200));
+  assert.equal(mapTools.view().zoom,8);
+  events.pointerup(pointer(2,375,200));
+  events.pointerup(pointer(1,235,200));
+  events.wheel({deltaY:110,deltaMode:0,clientX:300,clientY:200,preventDefault(){}});
+  assert.equal(mapTools.view().zoom,7);
+  events.keydown({key:'+',preventDefault(){}});
+  assert.equal(mapTools.view().zoom,8);
+});
+
 function browser(storage,{notification='default',locationDenied=false}={}){
   const notices=[],root={innerHTML:'',querySelector:()=>null,addEventListener(){}};
   const modal={open:false,innerHTML:'',showModal(){this.open=true},close(){this.open=false}};
@@ -83,6 +103,7 @@ test('preview asks for permissions, shows local update alerts and keeps GPS coor
   assert.equal(driver.notices.at(-1).data.screen,'updates');
   assert.doesNotMatch(driver.notices.at(-1).body,/Ford Focus|17:00|Doncaster/);
   await driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley'});
+  await driver.client.api('/api/action',{action:'clock-in'});
   await driver.client.refresh(true);
   await driver.client.toggleGPS(driver.client.jobById(job.id));
   assert.equal(driver.stats().watches,1);

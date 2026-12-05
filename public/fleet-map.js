@@ -1,5 +1,6 @@
 const tiles=new Map();
 const currentPoints=new WeakMap();
+const interactiveMaps=new WeakSet();
 const tileSize=256;
 const defaultCentre={lat:53.5,lon:-1.5};
 let centre=null,zoom=7;
@@ -33,9 +34,68 @@ export function fleetMapView(action,point){
     centre=unproject(p.x+dx,Math.max(1,Math.min(tileSize*2**zoom-1,p.y+dy)),zoom);
   }
 }
-export function drawFleetMap(canvas,points){
+function moveMap(dx,dy){
+  const p=project(centre||defaultCentre,zoom);
+  centre=unproject(p.x+dx,Math.max(1,Math.min(tileSize*2**zoom-1,p.y+dy)),zoom);
+}
+function zoomAt(delta,x,y,bounds){
+  const next=Math.max(3,Math.min(17,zoom+delta));
+  if(next===zoom)return;
+  const offset={x:x-bounds.left-bounds.width/2,y:y-bounds.top-bounds.height/2};
+  const middle=project(centre||defaultCentre,zoom),scale=2**(next-zoom);
+  zoom=next;
+  const size=tileSize*2**zoom;
+  centre=unproject((middle.x+offset.x)*scale-offset.x,Math.max(1,Math.min(size-1,(middle.y+offset.y)*scale-offset.y)),zoom);
+}
+export function bindFleetMap(canvas,redraw){
+  if(!canvas||interactiveMaps.has(canvas))return;
+  interactiveMaps.add(canvas);
+  const pointers=new Map();
+  let pinchDistance=0,wheelDelta=0;
+  const touchSpan=()=>{
+    const [a,b]=pointers.values();
+    return b?Math.hypot(a.x-b.x,a.y-b.y):0;
+  };
+  canvas.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='mouse'&&event.button!==0)return;
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    pinchDistance=touchSpan();
+  });
+  canvas.addEventListener('pointermove',event=>{
+    const before=pointers.get(event.pointerId);
+    if(!before)return;
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(pointers.size===1)moveMap(before.x-event.clientX,before.y-event.clientY);
+    else{
+      const [a,b]=pointers.values(),span=touchSpan();
+      moveMap((before.x-event.clientX)/2,(before.y-event.clientY)/2);
+      if(pinchDistance&&span>0&&(span/pinchDistance>1.26||pinchDistance/span>1.26)){
+        zoomAt(span>pinchDistance?1:-1,(a.x+b.x)/2,(a.y+b.y)/2,canvas.getBoundingClientRect());
+        pinchDistance=span;
+      }
+    }
+    redraw();
+  });
+  const end=event=>{pointers.delete(event.pointerId);pinchDistance=touchSpan()};
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,end);
+  canvas.addEventListener('wheel',event=>{
+    event.preventDefault();
+    wheelDelta+=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?200:1);
+    if(Math.abs(wheelDelta)<38)return;
+    zoomAt(wheelDelta<0?1:-1,event.clientX,event.clientY,canvas.getBoundingClientRect());
+    wheelDelta=0;
+    redraw();
+  },{passive:false});
+  canvas.addEventListener('keydown',event=>{
+    const actions={ArrowUp:'north',ArrowDown:'south',ArrowLeft:'west',ArrowRight:'east','+':'in','=':'in','-':'out'};
+    if(!Object.hasOwn(actions,event.key))return;
+    event.preventDefault();fleetMapView(actions[event.key]);redraw();
+  });
+}
+export function drawFleetMap(canvas,points,route=[]){
   if(!canvas)return;
-  currentPoints.set(canvas,points);
+  currentPoints.set(canvas,{points,route});
   const bounds=canvas.getBoundingClientRect(),width=Math.floor(bounds.width),height=Math.floor(bounds.height);
   if(width<80||height<80)return;
   const ratio=Math.min(2,devicePixelRatio||1);
@@ -43,7 +103,7 @@ export function drawFleetMap(canvas,points){
   if(canvas.width!==targetWidth||canvas.height!==targetHeight){canvas.width=targetWidth;canvas.height=targetHeight}
   const context=canvas.getContext('2d');
   if(!context)return;
-  if(!centre)chooseView(points,width,height);
+  if(!centre)chooseView(route.length?route:points,width,height);
   context.setTransform(ratio,0,0,ratio,0,0);
   context.fillStyle='#edf2f5';context.fillRect(0,0,width,height);
   const middle=project(centre,zoom),left=Math.floor(middle.x-width/2),top=Math.floor(middle.y-height/2);
@@ -55,7 +115,7 @@ export function drawFleetMap(canvas,points){
       if(!image){
         image=new Image();
         image.referrerPolicy='strict-origin-when-cross-origin';
-        image.onload=()=>{if(canvas.isConnected)drawFleetMap(canvas,currentPoints.get(canvas))};
+        image.onload=()=>{if(canvas.isConnected){const active=currentPoints.get(canvas);drawFleetMap(canvas,active.points,active.route)}};
         image.src='https://tile.openstreetmap.org/'+key+'.png';
         tiles.set(key,image);
         if(tiles.size>100)tiles.delete(tiles.keys().next().value);
@@ -65,6 +125,23 @@ export function drawFleetMap(canvas,points){
       else{
         context.strokeStyle='#dbe5eb';context.strokeRect(tileX,tileY,tileSize,tileSize);
       }
+    }
+  }
+  if(route.length){
+    context.beginPath();
+    context.lineWidth=4;context.strokeStyle='#1a60c7';context.lineJoin='round';context.lineCap='round';
+    let segment=null;
+    for(const fix of route){
+      const point=project(fix,zoom);
+      if(segment===fix.segment)context.lineTo(point.x-left,point.y-top);
+      else context.moveTo(point.x-left,point.y-top);
+      segment=fix.segment;
+    }
+    context.stroke();
+    for(const fix of [route[0],route.at(-1)]){
+      const point=project(fix,zoom);
+      context.beginPath();context.arc(point.x-left,point.y-top,6,0,Math.PI*2);
+      context.fillStyle='#1a60c7';context.fill();context.lineWidth=2;context.strokeStyle='#fff';context.stroke();
     }
   }
   for(const point of [...points].sort((a,b)=>Number(a.urgent)-Number(b.urgent))){

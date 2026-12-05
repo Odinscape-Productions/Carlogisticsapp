@@ -16,6 +16,12 @@
       {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager'},
       {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
     ].map(job=>({...job,photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
+    const completed=jobs.find(job=>job.id==='RL-1044');
+    const routeStart=Date.now()-2*3600000;
+    const route=[{lat:53.683,lon:-1.499},{lat:53.799,lon:-1.361},{lat:53.895,lon:-1.209},{lat:53.959,lon:-1.082}]
+      .map((point,index)=>({...point,segment:0,accuracy:15,at:routeStart+index*700000}));
+    completed.trip={startedAt:routeStart,endedAt:route.at(-1).at,points:route,gaps:0,segment:0,
+      metres:route.slice(1).reduce((sum,point,index)=>sum+distance(route[index],point),0)};
     return {
       demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
       read:{},audit:[],nextMessage:2,nextJob:1046,presence:{}
@@ -52,7 +58,7 @@
       if(current){
         logEvent(workspace,current,'Signed out');
         delete workspace.presence[current.id];
-        if(workspace.livePositions?.[current.id])delete workspace.livePositions[current.id];
+        if(current.role==='driver')applyAction(workspace,current,{action:'live-stop',tab:workspace.livePositions?.[current.id]?.tab});
         persist(workspace);
       }
       liveSites.clear();actorId='';return {ok:true};
@@ -60,8 +66,12 @@
     requireThat(current,'Please sign in.',401);
     if(path==='/api/state'){
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
-      const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()}};
+      const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()-120000,sharing:false}};
       return {...viewFor({...workspace,livePositions:{...sample,...workspace.livePositions}},current,presence),previewOnly:true,pushKey:null};
+    }
+    if(/^\/api\/route\/RL-\d+$/.test(path)){
+      const job=allowedJob(workspace,current,path.split('/').at(-1));
+      return {points:job.trip?.points||[]};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
@@ -98,8 +108,10 @@
   };
   window.addEventListener('pagehide',()=>{
     const workspace=open();
+    const current=workspace.users.find(person=>person.id===actorId&&person.active);
     if(workspace.presence[actorId]){
       workspace.presence[actorId].active=false;
+      if(current?.role==='driver')applyAction(workspace,current,{action:'live-stop',tab:workspace.livePositions?.[actorId]?.tab});
       try{persist(workspace)}catch{}
     }
   });

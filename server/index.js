@@ -213,8 +213,10 @@ export function makeRelay(options){
       if(req.method==='POST'&&route==='/api/logout'){
         try{
           const actor=actorFor(state(),token);
-          delete liveFleet[actor.id];
-          update(workspace=>logEvent(workspace,actor,'Signed out'));
+          update(workspace=>{
+            if(!office(actor))applyAction(workspace,actor,{action:'live-stop',tab:workspace.livePositions?.[actor.id]?.tab});
+            logEvent(workspace,actor,'Signed out');
+          });
         }catch(error){if(error.status!==401)throw error}
         db.prepare('DELETE FROM sessions WHERE token=?').run(token);
         db.prepare('DELETE FROM push_devices WHERE token=?').run(token);
@@ -224,6 +226,11 @@ export function makeRelay(options){
       if(req.method==='GET'&&route==='/api/state'){
         const workspace=state();
         response(res,200,{...viewFor(workspace,actorFor(workspace,token),presence()),pushKey:secure?keys.publicKey:null});return;
+      }
+      if(req.method==='GET'&&/^\/api\/route\/RL-\d+$/.test(route)){
+        const workspace=state(),actor=actorFor(workspace,token);
+        const job=allowedJob(workspace,actor,route.split('/').at(-1));
+        response(res,200,{points:job.trip?.points||[]});return;
       }
       if(req.method==='GET'&&/^\/api\/photo\/[a-f0-9-]{36}$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -239,12 +246,6 @@ export function makeRelay(options){
       if(req.method==='POST'&&route==='/api/action'){
         const input=await readBody(req);
         requireThat(input&&typeof input==='object'&&!Array.isArray(input),'Invalid request.');
-        if(input.action==='live-position'||input.action==='live-stop'){
-          const workspace=state(),actor=actorFor(workspace,token);
-          applyAction(workspace,actor,input);
-          liveFleet=workspace.livePositions;
-          response(res,200,{ok:true});return;
-        }
         if(input.action==='push-subscribe'||input.action==='push-unsubscribe'){
           const actor=actorFor(state(),token);
           requireThat(secure,'Push notifications require HTTPS.',400);

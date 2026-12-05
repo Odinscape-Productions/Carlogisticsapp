@@ -86,7 +86,9 @@ a { color:#124c9f }
 .incident-banner:not(:empty) { color:#751b29;background:#fff0f2;border-color:#e5b9c1 }
 .fleet-layout { margin-top:14px;align-items:start }
 #fleet-incidents .panelbody { max-height:18rem;overflow:auto }
-.fleet-map { display:block;width:100%;height:clamp(295px,47vh,520px);background:#edf2f5 }
+.fleet-map { display:block;width:100%;height:clamp(295px,47vh,520px);background:#edf2f5;touch-action:none;cursor:grab;outline-offset:-3px }
+.fleet-map:active { cursor:grabbing }
+.fleet-list .event button[aria-pressed="true"] { font-weight:750;text-decoration:underline }
 .map-footer,.map-controls { padding:9px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap }
 .map-footer a { color:#304655;font-size:.8rem }
 .fleet-list { margin:0;list-style:none }

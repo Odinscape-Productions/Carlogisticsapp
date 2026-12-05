@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { makeRelay } from './index.js';
+import { applyAction, viewFor } from './domain.js';
 
 test('shared workspace, owner privileges, pickup exceptions and photo permissions',async t=>{
   const origin='https://relay.test';
@@ -45,6 +46,11 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await request('/api/login',{login:'owner',password:demoPassword})).status,401);
   const owner=await login('owner',ownerPassword),office=await login('office',demoPassword);
   const driver=await login('driver',demoPassword),otherDriver=await login('taylor',demoPassword);
+  assert.equal((await action(driver,'live-position',{tab:'off-shift',fix:{lat:53,lon:-1,accuracy:10}})).status,409);
+  assert.equal((await action(driver,'clock-in',{})).status,200);
+  assert.equal((await action(office,'clock-in',{})).status,200);
+  assert.equal((await action(driver,'clock-in',{})).status,409);
+  assert.ok((await state(owner)).body.shiftHistory.some(shift=>shift.user==='office'));
   assert.match((await state(driver)).body.pushKey,/^B[A-Za-z0-9_-]{86}$/);
   const provider=(url)=>({endpoint:url,keys:{p256dh:'B'+'a'.repeat(86),auth:'a'.repeat(22)}});
   const officeDevice='https://fcm.googleapis.com/fcm/send/office-test';
@@ -151,7 +157,7 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await state(otherDriver)).body.incidents.length,0);
   assert.equal((await action(driver,'report-incident',{kind:'Stranded'})).status,409);
   assert.equal((await action(driver,'live-stop',{tab:'driver-tab'})).status,200);
-  assert.equal((await state(owner)).body.livePositions.jamie,undefined);
+  assert.equal((await state(owner)).body.livePositions.jamie.fresh,false);
   assert.equal((await action(driver,'resolve-incident',{id:incident.id})).status,403);
   assert.equal((await action(office,'acknowledge-incident',{id:incident.id})).status,200);
   assert.deepEqual(delivered.at(-1).payload,{kind:'incident-response'});
@@ -159,6 +165,15 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await state(driver)).body.incidents[0].history[1].note,'Recovery arranged');
   assert.equal((await action(otherDriver,'report-incident',{kind:'Stranded',where:'Near the depot'})).status,200);
   assert.equal((await state(office)).body.incidents[0].fix,null);
+  assert.equal((await action(driver,'clock-out',{})).status,200);
+  assert.equal((await action(driver,'live-position',{tab:'driver-tab',fix:gps})).status,409);
+  const flag=(await state(owner)).body.workFlags.find(item=>item.jobId===id);
+  assert.equal(flag.kind,'Delivery unconfirmed at clock-off');
+  assert.equal((await action(office,'review-work-flag',{id:flag.id,note:'Reviewed'})).status,403);
+  assert.equal((await action(owner,'review-work-flag',{id:flag.id,note:'Confirmed with driver'})).status,200);
+  assert.equal((await state(driver)).body.workFlags[0].review.note,'Confirmed with driver');
+  assert.equal((await request('/api/route/'+id,undefined,otherDriver)).status,404);
+  assert.equal((await request('/api/route/'+id,undefined,office)).body.points.length,1);
 
   const staff={id:'jamie',name:'Jamie Cole',role:'driver',login:'driver',active:false};
   assert.equal((await action(office,'staff',staff)).status,403);
@@ -197,5 +212,33 @@ test('shared workspace, owner privileges, pickup exceptions and photo permission
   assert.equal((await action(office,'update-issue',{id:issueJob,revision:3,issue:'Check both keys.',note:'Customer clarification.'})).status,200);
   assert.equal((await action(owner,'undo-issue',{id:issueJob,revision:4})).status,200);
   assert.equal((await viewIssue(owner)).issue,edit.issue);
+});
+
+test('route mileage is measured only while clocked on between collection and delivery',()=>{
+  const driver={id:'driver1',role:'driver',name:'Driver',active:true};
+  const owner={id:'owner1',role:'owner',name:'Owner',active:true};
+  const start=Date.UTC(2026,11,5,9),job={id:'RL-42',driver:driver.id,step:1,photos:[],site:null};
+  const store={users:[driver,owner],jobs:[job],audit:[],threads:{},read:{}};
+  const use=(time,action,params={})=>applyAction(store,driver,{action,...params},start+time*1000);
+  const fix=(time,lon)=>use(time,'live-position',{tab:'test-tab',fix:{lat:53.5,lon,accuracy:10}});
+  use(0,'clock-in');
+  fix(1,-1.201);
+  assert.equal(job.trip,undefined);
+  use(5,'step',{id:job.id,from:1,location:'Barnsley'});
+  fix(8,-1.2);fix(33,-1.198);fix(58,-1.196);
+  assert.equal(job.trip.points.length,3);
+  assert.ok(job.trip.metres>240&&job.trip.metres<310);
+  use(60,'clock-out');
+  assert.throws(()=>fix(65,-1.194),error=>error.status===409);
+  assert.equal(viewFor(store,owner,{},start+65000).livePositions[driver.id].fresh,false);
+  use(80,'clock-in');
+  fix(83,-1.19);
+  assert.equal(job.trip.gaps,1);
+  assert.notEqual(job.trip.points[2].segment,job.trip.points[3].segment);
+  use(90,'step',{id:job.id,from:2,acknowledged:true,location:'Barnsley'});
+  use(98,'step',{id:job.id,from:3,location:'Sheffield'});
+  fix(115,-1.184);
+  assert.equal(job.trip.points.length,4);
+  assert.ok(store.workFlags.some(flag=>flag.kind==='Delivery mileage record incomplete'));
 });
 
