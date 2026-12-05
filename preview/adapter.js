@@ -44,6 +44,9 @@
   function open(){
     let state;
     try{state=JSON.parse(localStorage.getItem(storage))||structuredClone(inMemory)}catch{state=structuredClone(inMemory)}
+    state.payRates??={office:[{kind:'hourly',hourlyPence:1450,from:'2020-01-01',by:'Sample rates'}],
+      jamie:[{kind:'mileage',firstMiles:20,basePence:2400,extraPence:105,from:'2020-01-01',by:'Sample rates'}],
+      taylor:[{kind:'mileage',firstMiles:20,basePence:2400,extraPence:105,from:'2020-01-01',by:'Sample rates'}]};
     for(const job of state.jobs){
       addSampleRoute(job);
       const active=liveSites.get(job.id);
@@ -110,7 +113,11 @@
         const match=data?.match(/^data:(image\/[^;]+);base64,(.+)$/);
         return match?[{id:photo.id,jobId:photo.jobId,type:match[1],base64:match[2]}]:[];
       });
+      if(url.searchParams.get('format')==='html')return {filename:'relay-staff-'+member.login.replace(/[^a-z0-9._-]/gi,'-')+'.html',html:[...staffReport(records,photoFiles)].join('')};
       return {records,photoFiles};
+    }
+    if(path==='/api/pay'){
+      return payResponse(workspace,current,url.searchParams,Date.now());
     }
     if(/^\/api\/route\/RL-\d+$/.test(path)){
       const job=allowedJob(workspace,current,path.split('/').at(-1));
@@ -118,7 +125,8 @@
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(['job','step','escalate-review','review-work-flag','review-question','review-decision'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
-    if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
+    if(typeof input.action==='string'&&input.action.startsWith('pay-'))applyPayAction(workspace,current,input,Date.now());
+    else if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
     else if(input.action==='photo'){
       const job=allowedJob(workspace,current,input.id);
       const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
