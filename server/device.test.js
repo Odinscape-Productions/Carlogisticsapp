@@ -6,8 +6,9 @@ import { runInNewContext } from 'node:vm';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
+const activity=read('./activity.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
 const map=read('../public/fleet-map.js').replace(/^export /gm,'');
-const previewSource='{\n'+domain+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
+const previewSource='{\n'+domain+'\n'+activity+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
 
 test('fleet map fits the viewport to the driver locations',()=>{
