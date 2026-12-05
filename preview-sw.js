@@ -20,7 +20,7 @@ self.addEventListener('notificationclick',event=>{
   event.notification.close();
   const target=new URL('./',self.registration.scope);
   const screen=event.notification.data?.screen;
-  if(['jobs','support','updates','device','live'].includes(screen))target.searchParams.set('screen',screen);
+  if(['jobs','support','updates','device','live','attention'].includes(screen))target.searchParams.set('screen',screen);
   event.waitUntil((async()=>{
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
     const existing=windows.find(client=>client.url.startsWith(self.registration.scope));
