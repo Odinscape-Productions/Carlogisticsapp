@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
-const reportModules=['pay','activity','staff-report','walkthrough','booking'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
+const reportModules=['pay','activity','staff-report','walkthrough'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
 const map=read('../public/fleet-map.js').replace(/^export /gm,'');
 const previewSource='{\n'+domain+'\n'+reportModules+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
@@ -51,7 +51,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
   let notificationRequests=0,locationRequests=0,watches=0;
   const registration={showNotification:async(title,options)=>notices.push({title,...options})};
   const client=runInNewContext(previewSource+
-    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,dispatchDesk,driverJobs,navigationLink});',{
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,driverJobs,navigationLink});',{
     document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
     window:{addEventListener(){}},navigator:{
       onLine:true,
@@ -80,7 +80,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
   };
 }
 
-test('the refreshed walkthrough clears the old browser data and shows three tabs per role',async()=>{
+test('the internal walkthrough clears old browser data and offers dedicated staff sections',async()=>{
   const storage=new Map([['relay-walkthrough-v4',JSON.stringify({jobs:[{car:'Obsolete sample'}]})],['other-app','preserved']]);
   const demo=browser(storage);
   const primary=()=>[...demo.root.innerHTML.matchAll(/class="nav" data-action="page" data-id="([^"]+)"/g)].map(match=>match[1]);
@@ -88,23 +88,31 @@ test('the refreshed walkthrough clears the old browser data and shows three tabs
   assert.equal(storage.has('relay-walkthrough-v4'),false);
   assert.equal(storage.get('other-app'),'preserved');
   assert.doesNotMatch(demo.root.innerHTML,/Obsolete sample|Driver board|Workspace design/);
-  assert.deepEqual(primary(),['desk','support','team']);
-  assert.match(demo.root.innerHTML,/Customer requests|Škoda Octavia Estate/);
+  assert.deepEqual(primary(),['jobs','live','vehicles','support','attention','shifts','pay','team','activity']);
+  assert.match(demo.root.innerHTML,/Škoda Octavia Estate/);
+  assert.doesNotMatch(demo.root.innerHTML,/Customer requests|Live dispatch map|Pay period/);
+  demo.client.setPage('live');
+  assert.match(demo.root.innerHTML,/Recorded route|Driver locations/);
+  assert.doesNotMatch(demo.root.innerHTML,/Vehicle register|Pay period/);
   await demo.client.api('/api/logout',{});
   await demo.signIn('driver');
   assert.deepEqual(primary(),['jobs','support','shifts']);
 });
 
-test('office and owner start at the dispatch desk, and navigation follows the current vehicle leg',async()=>{
+test('office and owner open Jobs, and driver navigation follows the current vehicle leg',async()=>{
   const storage=new Map(),office=browser(storage),owner=browser(storage),driver=browser(storage);
   for(const [session,role] of [[office,'office'],[owner,'owner']]){
     await session.signIn(role);
-    assert.match(session.root.innerHTML,/<h1>Dispatch desk<\/h1>/);
-    assert.match(session.root.innerHTML,/Live dispatch map|Track RL-1042/);
+    assert.match(session.root.innerHTML,/<h1>Jobs<\/h1>/);
+    assert.match(session.root.innerHTML,/Open RL-1042/);
+    session.client.setPage('pay');
+    assert.match(session.root.innerHTML,/<h1>Payments<\/h1>/);
+    if(role==='office')assert.match(session.root.innerHTML,/Record or edit mileage for RL-1042/);
+    assert.equal((await session.client.api('/api/job-mileage?job=RL-1042')).driver,'jamie');
     assert.equal((await session.client.api('/api/route/RL-1042')).points.length,4);
   }
   await driver.signIn('driver');
-  assert.doesNotMatch(driver.root.innerHTML,/<h1>Dispatch desk<\/h1>/);
+  assert.match(driver.root.innerHTML,/<h1>My deliveries<\/h1>/);
   assert.match(driver.client.driverJobs(),/Škoda Octavia Estate[\s\S]*Navigate to drop-off with Google Maps[\s\S]*Vauxhall Corsa/);
   const link=job=>new URL(driver.client.navigationLink(job).match(/href="([^"]+)"/)[1].replaceAll('&amp;','&'));
   const delivery=link(driver.client.jobById('RL-1042'));
