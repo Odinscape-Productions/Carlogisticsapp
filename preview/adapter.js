@@ -119,6 +119,9 @@
     if(path==='/api/pay'){
       return payResponse(workspace,current,url.searchParams,Date.now());
     }
+    if(path==='/api/job-mileage'){
+      return jobMileageView(workspace,current,url.searchParams.get('job'));
+    }
     if(/^\/api\/route\/RL-\d+$/.test(path)){
       const job=allowedJob(workspace,current,path.split('/').at(-1));
       return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
