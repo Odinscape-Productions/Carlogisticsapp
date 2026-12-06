@@ -194,7 +194,7 @@ function updateCues(){
   if(!badge||!banner)return;
   badge.hidden=!count;badge.textContent=count||'';
   badge.setAttribute('aria-label',count+' unread support messages');
-  const next=count&&!owner()&&page!=='support'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
+  const next=count&&!owner()&&page!=='support'&&page!=='desk'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
   if(banner.innerHTML!==next)banner.innerHTML=next;
   const updateCount=(data.jobUpdates||[]).filter(update=>!update.read).length;
   const reviewCount=inOffice()?0:(data.reviewDiscussions||[]).filter(unreadReview).length;
@@ -270,10 +270,11 @@ function dispatchDesk(){
     '<div class="desk-filters" role="group" aria-label="Delivery status">'+deskFilters.map(([key,label])=>'<button type="button" class="soft" data-action="desk-filter" data-id="'+key+'" aria-pressed="'+(deskFilter===key)+'">'+label+'</button>').join('')+'</div>';
   const jobs=panel('Deliveries',button('All jobs','page','jobs','link'),controls+'<ul id="desk-jobs" class="desk-list">'+deskJobs()+'</ul>','desk-queue');
   const reviews=panel('Needs attention',button('Review queue','review-open','','link'),'<ul id="desk-reviews" class="desk-list">'+deskReviews()+'</ul>');
-  return '<div class="desk"><header class="desk-header"><div><div class="label">'+esc(greeting)+'</div><h1>Dispatch desk</h1></div><div class="actions">'+
-    button('Driver board','page','board','link')+button('Support inbox','page','support')+button('+ New job','edit','','primary')+'</div></header>'+
+  const unreadCount=owner()?0:unread();
+  return '<div class="desk"><header class="desk-header"><div><div class="label">'+esc(greeting)+'</div><h1>Dispatch desk</h1></div><div id="desk-shortcuts" class="actions">'+
+    button('Driver board','page','board','link')+button('Support inbox'+(unreadCount?' · '+unreadCount+' unread':''),'page','support')+button('+ New job','edit','','primary')+'</div></header>'+
     '<div id="desk-counts" class="desk-metrics">'+deskCounts()+'</div><div class="desk-grid">'+jobs+'<div class="desk-map">'+fleetMapPanel(true)+'</div><div class="desk-side">'+
-    reviews+'<div id="fleet-drivers">'+fleetDrivers(true)+'</div></div></div></div>';
+    '<div id="fleet-drivers">'+fleetDrivers(true)+'</div>'+reviews+'</div></div></div>';
 }
 const hasAttention=job=>Boolean(job.issue||job.warning);
 const newestAttention=job=>job.attentionHistory?.at(-1);
@@ -470,7 +471,7 @@ function updateSharingStatus(){
   if(label)label.textContent=sharingStatus();
 }
 function liveDescription(fix){
-  return fix?(fix.fresh?'Live':'Last known')+' · '+when.format(fix.at)+' · ±'+fix.accuracy+' m':'Location unavailable';
+  return fix?(fix.fresh?'Live · '+when.format(fix.at):'Last known · '+date.format(fix.at))+' · ±'+fix.accuracy+' m':'Location unavailable';
 }
 function fleetPoints(){
   const points=Object.entries(data.livePositions||{}).map(([id,fix])=>({...fix,key:id,label:name(id),selected:selectedDriver===id}));
@@ -540,10 +541,10 @@ function fleetRouteSummary(){
 function fleetMapPanel(compact){
   const tools=[['Fit map','fit'],['Zoom in','in'],['Zoom out','out'],...(!compact?[['North','north'],['South','south'],['West','west'],['East','east']]:[])];
   const legend='<div class="fleet-legend"><span class="legend-live">Live</span><span class="legend-last">Last known</span><span class="legend-route">Recorded route</span><span class="legend-incident">Incident</span></div>';
+  const controls='<div class="actions map-controls">'+tools.map(([label,key])=>button(label,'map-view',key)).join('')+'</div>';
   return panel(compact?'Live dispatch map':'Driver locations','', '<div id="fleet-route-summary">'+fleetRouteSummary()+'</div>'+
-    '<canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan, plus and minus zoom."></canvas>'+
-    '<div class="map-footer">'+legend+'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div>'+
-    '<div class="actions map-controls">'+tools.map(([label,key])=>button(label,'map-view',key)).join('')+'</div>','fleet-panel');
+    controls+'<canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan, plus and minus zoom."></canvas>'+
+    '<div class="map-footer">'+legend+'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div>','fleet-panel');
 }
 function reportIncident(){
   const open=(data.incidents||[]).find(item=>item.status!=='resolved');
@@ -1200,7 +1201,7 @@ function updateFleetPanels(){
   const view=root.querySelector('#page-content'),focused=document.activeElement;
   const next=document.createElement('template');
   next.innerHTML=page==='desk'?dispatchDesk():fleetPage();
-  const sections=['#fleet-drivers','#fleet-route-summary',...(page==='desk'?['#desk-counts','#desk-jobs','#desk-reviews']:['#fleet-incidents'])];
+  const sections=['#fleet-drivers','#fleet-route-summary',...(page==='desk'?['#desk-shortcuts','#desk-counts','#desk-jobs','#desk-reviews']:['#fleet-incidents'])];
   for(const selector of sections){
     const node=view.querySelector(selector),replacement=next.content.querySelector(selector);
     if(!node||!replacement||node.innerHTML===replacement.innerHTML)continue;
