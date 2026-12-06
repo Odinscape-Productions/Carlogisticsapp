@@ -254,7 +254,7 @@ test('route mileage is measured only while clocked on between collection and del
   const start=Date.UTC(2026,11,5,9),job={id:'RL-42',driver:driver.id,step:1,photos:[],site:null};
   const store={users:[driver,owner],jobs:[job],audit:[],threads:{},read:{}};
   const use=(time,action,params={})=>applyAction(store,driver,{action,...params},start+time*1000);
-  const fix=(time,lon)=>use(time,'live-position',{tab:'test-tab',fix:{lat:53.5,lon,accuracy:10}});
+  const fix=(time,lon,resumed=false)=>use(time,'live-position',{tab:'test-tab',fix:{lat:53.5,lon,accuracy:10},resumed});
   use(0,'clock-in');
   fix(1,-1.201);
   assert.equal(job.trip,undefined);
@@ -270,9 +270,13 @@ test('route mileage is measured only while clocked on between collection and del
   assert.equal(job.trip.gaps,1);
   assert.notEqual(job.trip.points[2].segment,job.trip.points[3].segment);
   use(90,'step',{id:job.id,from:2,acknowledged:true,location:'Barnsley'});
-  use(98,'step',{id:job.id,from:3,location:'Sheffield'});
-  fix(115,-1.184);
-  assert.equal(job.trip.points.length,4);
+  const beforeHidden=job.trip.metres;
+  fix(103,-1.185,true);
+  assert.equal(job.trip.gaps,2);
+  assert.equal(job.trip.metres,beforeHidden);
+  use(110,'step',{id:job.id,from:3,location:'Sheffield'});
+  fix(135,-1.184);
+  assert.equal(job.trip.points.length,5);
   assert.ok(store.workFlags.some(flag=>flag.kind==='Delivery mileage record incomplete'));
 });
 
