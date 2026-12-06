@@ -76,11 +76,6 @@
     const url=new URL(path,location.href);
     path=url.pathname;
     const workspace=open(),current=workspace.users.find(people=>people.id===actorId&&people.active);
-    if(path==='/api/booking-request'){
-      if(input.action==='status')return trackBooking(workspace,input);
-      const result=input.action==='create'?submitBooking(workspace,{...input,name:'Alex Rowan (sample)',email:'alex@example.test'},()=>crypto.randomUUID(),Date.now()):trackBooking(workspace,input);
-      persist(workspace);return result;
-    }
     if(path==='/api/login'){
       const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
       requireThat(actor,'Choose one of the preview accounts.',401);
@@ -99,7 +94,7 @@
     if(path==='/api/state'){
       if(reviewClock(workspace,Date.now()).changed)persist(workspace);
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
-      return {...viewFor(mapWorkspace(workspace),current,presence),bookings:bookingList(workspace,current),previewOnly:true,pushKey:null};
+      return {...viewFor(mapWorkspace(workspace),current,presence),previewOnly:true,pushKey:null};
     }
     if(path==='/api/activity'){
       requireThat(current.role==='owner','Owner access required.',403);
@@ -141,7 +136,6 @@
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(['job','step','escalate-review','review-work-flag','review-question','review-decision'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
     if(typeof input.action==='string'&&input.action.startsWith('pay-'))applyPayAction(workspace,current,input,Date.now());
-    else if(input.action==='booking-quote'||(input.action==='job'&&input.booking))bookingStaffAction(workspace,current,input,Date.now());
     else if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
     else if(input.action==='photo'){
       const job=allowedJob(workspace,current,input.id);
