@@ -407,6 +407,7 @@ function fleetAction(state,user,input,now){
       const tab=text(input.tab,80);
       requireThat(tab,'A driver session is required.');
       const point=liveFix(input.fix);
+      if(input.resumed===true)pauseTracking(state,user.id);
       positions[user.id]={...point,at:now,tab,sharing:true};
       recordRoute(state,user,point,now);
       return;
