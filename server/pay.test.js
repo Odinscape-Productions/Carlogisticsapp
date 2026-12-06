@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyPayAction, payResponse, payView } from './pay.js';
+import { applyPayAction, jobMileageView, payResponse, payView } from './pay.js';
 
 const owner={id:'owner',role:'owner',name:'Jordan'};
 const office={id:'office',role:'office',name:'Morgan'};
@@ -66,4 +66,77 @@ test('dated hours follow UK midnight, clock changes and verified corrections',()
   assert.throws(()=>act('pay-time',{day:'2026-10-25',start:'10:45',end:'11:15',reason:'Overlaps.'}),{status:409});
   act('pay-withdraw',{id:'VERIFIED-1',recordType:'time',reason:'Entered against wrong person.'});
   assert.equal(payView(workspace,office,{},now).grossPence,7700);
+});
+
+test('dispatch can record and correct delivered mileage while only the owner can change the payee',()=>{
+  const admin={id:'admin',role:'admin',name:'Sam'};
+  const at=Date.parse('2026-12-03T12:00:00Z');
+  const job={id:'RL-51',driver:driver.id,step:4,completion:{driver:driver.id,at},assignments:[{driver:relief.id},{driver:driver.id}],
+    trip:{startedAt:at-3600000,endedAt:at,metres:32.5*1609.344,gaps:0,points:[{},{}]}};
+  const workspace={users:[owner,office,admin,driver,relief],jobs:[job],audit:[]};
+  const mileage=(actor,fields={})=>applyPayAction(workspace,actor,{action:'pay-mileage',job:job.id,miles:'56.25',reason:'Signed handover sheet.',...fields},now);
+  const view=actor=>jobMileageView(workspace,actor,job.id);
+  const delivery=member=>payView(workspace,member,{},now).deliveries[0];
+  for(const actor of [driver,relief]){
+    assert.throws(()=>view(actor),{status:403});
+    assert.throws(()=>mileage(actor),{status:403});
+  }
+  applyPayAction(workspace,owner,{action:'pay-rate',staff:driver.id,from:'2026-12-01',firstMiles:'20',base:'25',extra:'1.10'},now);
+  const blank=view(office);
+  assert.equal(blank.gpsMiles,32.5);
+  assert.equal(blank.recorded,null);
+  assert.deepEqual(blank.eligibleDrivers,[]);
+  assert.equal(Object.hasOwn(blank,'rates'),false);
+  assert.throws(()=>mileage(office,{staff:relief.id}),{status:403});
+  assert.throws(()=>mileage(office,{miles:'56.251'}),{status:400});
+  assert.throws(()=>mileage(office,{reason:''}),{status:400});
+  mileage(office,{mileageRevision:blank.revision});
+  assert.equal(delivery(driver).pence,6488);
+  assert.throws(()=>mileage(admin,{mileageRevision:blank.revision}),{status:409});
+  mileage(admin,{miles:'54.75',reason:'Corrected against odometer readings.',mileageRevision:view(admin).revision});
+  assert.equal(view(admin).recorded.by,admin.name);
+  assert.equal(view(admin).history.length,2);
+  assert.equal(view(owner).gpsMiles,32.5);
+  assert.equal(delivery(driver).miles,54.75);
+  assert.equal(delivery(driver).pence,6323);
+  assert.equal(workspace.audit[0].actorId,admin.id);
+  assert.equal(workspace.audit[0].detail.previousMiles,56.25);
+  mileage(owner,{staff:relief.id,miles:'25'});
+  assert.equal(delivery(driver),undefined);
+  assert.throws(()=>mileage(office,{staff:driver.id}),{status:403});
+  mileage(office,{miles:'26'});
+  assert.equal(delivery(relief).miles,26);
+  assert.throws(()=>applyPayAction(workspace,admin,{action:'pay-adjustment',staff:driver.id},now),{status:403});
+});
+
+test('mileage entered before delivery counts after handover only for the same assignment',()=>{
+  const job={id:'RL-52',driver:driver.id,step:0,assignments:[{driver:driver.id}]};
+  const workspace={users:[owner,office,driver,relief],jobs:[job],audit:[]};
+  const record=()=>applyPayAction(workspace,office,{action:'pay-mileage',job:job.id,miles:'26',reason:'Recorded from the odometer.'},now);
+  const delivery=member=>payView(workspace,member,{},now).deliveries[0];
+  record();
+  assert.equal(delivery(driver),undefined);
+  job.step=4;job.completion={driver:driver.id,at:now};
+  assert.equal(delivery(driver).miles,26);
+  assert.equal(delivery(driver).day,'2026-12-05');
+  job.step=1;delete job.completion;
+  job.driver=relief.id;job.assignments.push({driver:relief.id});
+  assert.equal(jobMileageView(workspace,office,job.id).recorded,null);
+  job.driver=driver.id;job.assignments.push({driver:driver.id});
+  job.step=4;job.completion={driver:driver.id,at:now};
+  assert.equal(delivery(driver).miles,null);
+  record();
+  assert.equal(delivery(driver).miles,26);
+});
+
+test('older deliveries without a timestamp retain the verified completion date during corrections',()=>{
+  const job={id:'RL-53',driver:driver.id,step:4};
+  const workspace={users:[owner,office,driver],jobs:[job],audit:[]};
+  const mileage=fields=>applyPayAction(workspace,office,{action:'pay-mileage',job:job.id,miles:'72',reason:'Verified delivery sheet.',...fields},now);
+  assert.throws(()=>mileage({}),/verified completion date/);
+  mileage({completedDay:'2026-12-02'});
+  mileage({miles:'71.50'});
+  const line=payView(workspace,driver,{},now).deliveries[0];
+  assert.equal(line.day,'2026-12-02');
+  assert.equal(line.miles,71.5);
 });
