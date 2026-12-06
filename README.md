@@ -1,16 +1,15 @@
 # Relay Dispatch
 
-Relay Dispatch coordinates driveaway vehicle deliveries. Office and owner accounts use **Dispatch**, **Inbox** and **Team**. Drivers use **Jobs**, **Inbox** and **Shift**.
+Relay Dispatch coordinates driveaway vehicle deliveries in a staff workspace. Office staff and owners land on **Jobs**. **Live map**, **Vehicles**, **Inbox**, **Reviews**, **Shifts**, **Payments** and **Team** each have a dedicated section. Owners also have **Activity**. Drivers use **Jobs**, **Inbox** and **Shift**.
 
-- [Staff walkthrough](https://odinscape-productions.github.io/Carlogisticsapp/) contains fictional staff, vehicle records and jobs. Sample routes use real public locations, including Doncaster station, Sheffield station and BCA Leeds. The walkthrough uses a fresh browser workspace and clears the older walkthrough records when it loads.
-- [Customer walkthrough](https://odinscape-productions.github.io/Carlogisticsapp/book/) shows the separate quote and booking website. Use **Fill sample details** and submit in the same browser to see the request under **Dispatch → Customer requests**. Hosted production records are stored by the Relay server.
+The [staff walkthrough](https://odinscape-productions.github.io/Carlogisticsapp/) contains fictional staff, vehicle records and jobs. Sample routes use real public locations, including Doncaster station, Sheffield station and BCA Leeds.
 
-## Dispatch and bookings
+## Staff workflows
 
-- **Dispatch** covers job search and assignment, the live map, vehicle history and the review queue. **Team** opens staff records, shift history, pay and owner activity. **Settings** controls device permissions and installation.
-- A customer submits a request at **/book/** and saves the private status link. Dispatch opens the request, publishes a price and can add a customer note. The customer opens their status link and accepts the quote. Dispatch chooses a driver, date and window and saves the delivery. Relay records the assignment and updates the customer status.
-- Drivers open **Jobs** for the next vehicle and use Google Maps to navigate to the collection or drop-off. **Record handover** captures condition, odometer, a named acknowledgement and photos. Office staff open a job to compare collection and delivery evidence or download a printable report.
-- The map shows the GPS route recorded by Relay and the last known fix when sharing pauses. Continuous tracking while Google Maps covers Relay or the phone is locked requires a native Android integration.
+- Open **Jobs** to create and assign a vehicle move, check collection and delivery details, or download handover evidence.
+- Open **Payments → Job mileage** to enter or correct delivery miles. The owner can manage rates, verified hours and pay estimates under **Payments → Pay estimates**.
+- Open **Live map** and choose a driver or recorded route to see GPS points and last known locations. Continuous tracking while Google Maps covers Relay or the phone is locked requires a native Android integration.
+- Drivers open **Jobs** for their next vehicle and use Google Maps to navigate to the collection or drop-off. **Record handover** captures condition, odometer, a named acknowledgement and photos.
 
 ## Run locally
 
@@ -31,7 +30,7 @@ The same container can run on another Node/Docker host with a persistent writabl
 
 1. Open the hosted HTTPS link in Chrome on Android. Sign in, choose **Settings**, then **Install Relay**. If the browser has no inline install button, use Chrome’s **Install app** or **Add to Home screen** menu.
 2. In **Settings**, select **Allow notifications** and accept the browser permission. Relay sends a test alert when enabled. Use **Send test alert** to check it again. If access is blocked, allow notifications in the browser’s settings for this site. On iPhone or iPad, open Relay from its Home Screen icon to set up notifications. Job updates, support replies and collection reminders can arrive while the hosted app is closed, subject to OS and browser settings and an active Relay session. Relay generates its push identity once and keeps it on the persistent disk. Set `RELAY_PUSH_CONTACT` to a monitored `mailto:` address if desired.
-3. As a driver, select **Allow location** under **Settings** to check browser permission. This check does not start monitoring. Enter the full collection and delivery addresses in the job form. At the collection address, the parked driver opens the job and chooses **I’m at collection · start monitoring**. Relay uses the phone's location to mark the site and checks two outside readings before confirming a departure. A changed collection address needs a new arrival fix. Dispatch shows the last town reported at a status change or parked check-in.
+3. As a driver, select **Allow location** under **Settings** to check browser permission. This check does not start monitoring. Enter the full collection and delivery addresses in the job form. At the collection address, the parked driver opens the job and chooses **I’m at collection · start monitoring**. Relay uses the phone's location to mark the site and checks two outside readings before confirming a departure. A changed collection address needs a new arrival fix. Jobs shows the last town reported at a status change or parked check-in.
 4. Installing Relay does not give it continuous background location access. Keep the app open for site monitoring. The collection checklist also warns the driver before saving **Start delivery** with required tasks outstanding.
 
 ## Client walkthrough
@@ -39,7 +38,7 @@ The same container can run on another Node/Docker host with a persistent writabl
 1. In an office browser session, create or open a movement and review its client and contact details under **Vehicles**. Switch to **Inbox**, then choose **Go available**.
 2. In a separate browser profile or device, sign in as `driver`. Open an assigned job. From **Job messages**, request office help. Check the office unread badge and reply from the shared inbox. The driver's unread badge updates in the other session.
 3. Start collection on the sample Vauxhall Corsa and enter a place name. Choose **Simulate arrival** followed by **Simulate departure** before confirming collection or attaching a photo. Both roles see what is missing. Confirm collection and add a photo to clear the completed warning.
-4. Sign in separately as the owner. Check presence under **Team** and open **Recent activity** there. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
+4. Sign in separately as the owner. Check presence in **Team** and open **Activity** from the main menu. Set a time-limited driver override, or open a job and apply a job-specific one. Give a reason and choose whether to mute the warning or waive individual tasks. Disable a regular account to demonstrate that its existing session loses access.
 5. Complete delivery from the driver account. The office can download handover photos and see the completed move in the vehicle history.
 
 ### Driver job updates
@@ -51,7 +50,7 @@ In **Inbox → Job updates**, drivers can see what changed, including the previo
 - Use **Shift** to clock on and off. Drivers can share location while clocked on and stop sharing at any time. Relay requests a fix about every 25 seconds while the page is visible. Only office and owner accounts see the fleet. The map shows one recent fix per driver. It switches to **Last known** upon clock-off, stopping sharing or after 75 seconds without an update. The last fix expires from the map after 24 hours and is kept in server memory.
 - Drag to pan, pinch or use the wheel to zoom, or focus the map and use arrow keys and plus or minus. Select a driver in the list to see their status and focus their latest fix.
 - Relay records a route and estimated GPS mileage only while clocked on after **Mark collected** and before **Mark delivered**. A long GPS or shift gap starts a new segment so Relay does not count the gap as mileage. Office and owner can open **View delivery route** in a job record.
-- **Shift → Work record exceptions** flags job steps logged off-shift, overdue scheduled collection or delivery records, active handovers left unconfirmed at clock-off, and incomplete mileage. Office staff and the owner can record a review outcome. Relay does not infer off-shift travel, calculate deductions or alter payroll.
+- **Shifts** flags job steps logged off-shift, overdue scheduled collection or delivery records, active handovers left unconfirmed at clock-off, and incomplete mileage. Office staff and the owner can record a review outcome. Relay does not infer off-shift travel, calculate deductions or alter payroll.
 - Use **Breakdown or stranded** to alert dispatch. A clocked-on driver can attach GPS or use a fresh shared fix. Drivers can also enter a road, junction or landmark. Check for confirmation that the report was sent. Office and owner see who needs help and can acknowledge and resolve the report. The driver sees the response. Location included in an incident stays with that report.
 - The public preview uses fictional positions and local reports. Use a Driver tab and an Office or Owner tab in the same browser to try the flow. The hosted build provides real cross-device location and push.
 - Map tiles are supplied by OpenStreetMap. The browser requests tiles for the viewed area. Driver and incident data are drawn locally over the tiles. Follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when hosting.
@@ -62,9 +61,9 @@ Use **View history** in **Reviews** to see previous and new issue states, who ma
 
 ### Dispatch review alerts
 
-- The dispatch desk and **Reviews** show active, escalated and resolved job issues, driver incidents, missing work records and explicit support requests. The office bell shows all unresolved reviews. Office staff can record an outcome or choose **Escalate to owner** and explain the decision they need.
+- **Reviews** show active, escalated and resolved job issues, driver incidents, missing work records and explicit support requests. The office bell shows all unresolved reviews. Office staff can record an outcome or choose **Escalate to owner** and explain the decision they need.
 - The owner's bell counts active escalations. Routine alerts go to office staff. While clocked on, the owner gets one summary per 30-minute shift interval with unresolved items. The public preview updates while Relay is open. Background device alerts require the hosted HTTPS app and notification permission.
-- On supported Android launchers, long-press the installed Relay icon and choose **Review queue** to open it directly. The dispatch desk shows the current review count.
+- On supported Android launchers, long-press the installed Relay icon and choose **Review queue** to open it directly. The review bell shows the current count.
 
 ### Driver checks and review decisions
 
@@ -75,12 +74,12 @@ Use **View history** in **Reviews** to see previous and new issue states, who ma
 
 - Open **Activity** as the owner. Choose an event tab and optionally filter by staff member and inclusive UK dates. Use **Older activity** to page through saved records. Signed out records an explicit sign-out. The Staff page shows who is currently active.
 - Disabled accounts stay in the staff dropdown. **Hide from activity** removes a person from the default view. Use **Include hidden staff** to see their records and **Restore to activity** to show them again.
-- Choose **Download report** from **Team**, **Activity** or **Pay** for a standalone, printable HTML file. It includes dated hours, pay estimates, job and activity records, attributable photos, and verbatim support and review conversations with names and timestamps. **Raw JSON** under Records and settings retains the structured records and photo bytes for import. Older events without an unambiguous account match appear in All activity.
+- Choose **Download report** from **Team** or **Activity** for a standalone, printable HTML file. It includes dated hours, pay estimates, job and activity records, attributable photos, and verbatim support and review conversations with names and timestamps. **Raw JSON** under Records and settings retains the structured records and photo bytes for import. Older events without an unambiguous account match appear in All activity.
 
 ### Pay estimates
 
-- The owner chooses a staff member in **Pay** and sets an effective-dated rate. Office rates are hourly. Driver rates pay one base amount per completed delivery up to the included mileage, plus the per-mile rate on the excess. Rate changes reprice estimates from their effective date until the next rate. Earlier entries remain in the rate history.
-- Closed shifts and verified time are summarised by UK date. Open shifts are listed without a total. The owner can record missing verified time or confirm mileage where the route is missing, incomplete or reassigned. Staff can see their own estimates.
+- The owner chooses a staff member in **Payments** and sets an effective-dated rate. Office rates are hourly. Driver rates pay one base amount per completed delivery up to the included mileage, plus the per-mile rate on the excess. Rate changes reprice estimates from their effective date until the next rate. Earlier entries remain in the rate history.
+- Closed shifts and verified time are summarised by UK date. Open shifts are listed without a total. The owner can record missing verified time. Office and owner accounts can confirm mileage where the route is missing, incomplete or reassigned. Staff can see their own estimates.
 - Missed clock-ins remain review exceptions. The owner can record and withdraw proposed adjustments with a reason, and a reference to the authority for any proposed deduction. These are listed separately from gross estimates. Relay produces records for review before payroll or accounts processing.
 
 ## Pilot scope
