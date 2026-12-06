@@ -1,9 +1,11 @@
 // This adapter is bundled only into the GitHub Pages walkthrough.
 {
-  const storage='relay-walkthrough-v4';
+  const storage='relay-walkthrough-v5';
+  try{for(const version of [1,2,3,4])localStorage.removeItem('relay-walkthrough-v'+version)}catch{}
   const liveSites=new Map();
   let actorId='';
-  const routeStart=Date.now()-2*3600000;
+  const scenarioAt=Date.now();
+  const routeStart=scenarioAt-86400000-2400000;
   const sampleAt=Date.now()-120000;
   const sampleRoad=[{lat:53.52,lon:-1.133},{lat:53.545,lon:-1.228},{lat:53.593,lon:-1.233},{lat:53.679,lon:-1.301}];
   function sampleTrip(route,at,interval){
@@ -11,33 +13,28 @@
     return {startedAt:at,points,gaps:0,segment:0,metres:points.slice(1).reduce((sum,point,index)=>sum+distance(points[index],point),0)};
   }
   function addSampleRoute(job){
-    if(job.id!=='RL-1044'||job.plate!=='DEMO 044'||job.step!==4||job.trip)return;
-    const trip=sampleTrip([{lat:53.683,lon:-1.499},{lat:53.799,lon:-1.361},{lat:53.895,lon:-1.209},{lat:53.959,lon:-1.082}],routeStart,700000);
+    if(job.id!=='RL-1044'||job.plate!=='TRN-294'||job.step!==4||job.trip)return;
+    const trip=sampleTrip([{lat:53.683,lon:-1.499},{lat:53.706,lon:-1.491},{lat:53.738,lon:-1.487},{lat:53.744,lon:-1.482}],routeStart,800000);
     job.trip={...trip,endedAt:trip.points.at(-1).at};
   }
   function mapWorkspace(workspace){
     const livePositions={jamie:{...sampleRoad.at(-1),accuracy:25,at:sampleAt,sharing:false},
       taylor:{lat:53.383,lon:-1.466,accuracy:30,at:sampleAt,sharing:false},...workspace.livePositions};
-    const jobs=workspace.jobs.map(job=>job.id==='RL-1042'&&job.plate==='DEMO 042'&&job.driver==='jamie'&&job.step===3&&!job.trip?
+    const jobs=workspace.jobs.map(job=>job.id==='RL-1042'&&job.plate==='TRN-742'&&job.driver==='jamie'&&job.step===3&&!job.trip?
       {...job,trip:sampleTrip(sampleRoad,sampleAt-24*60000,8*60000)}:job);
     return {...workspace,jobs,livePositions};
   }
   function fixture(){
     const users=[
-      {id:'owner',name:'Jordan Brooks',login:'owner',role:'owner',active:true,available:true},
-      {id:'office',name:'Morgan Ellis',login:'office',role:'admin',active:true,available:true},
-      {id:'jamie',name:'Jamie Cole',login:'driver',role:'driver',active:true},
-      {id:'taylor',name:'Taylor Reed',login:'taylor',role:'driver',active:true}
+      {id:'owner',name:'Hannah Shaw',login:'owner',role:'owner',active:true,available:true},
+      {id:'office',name:'Ellie Morris',login:'office',role:'admin',active:true,available:true},
+      {id:'jamie',name:'Sam Dixon',login:'driver',role:'driver',active:true},
+      {id:'taylor',name:'Priya Shah',login:'taylor',role:'driver',active:true}
     ];
-    const jobs=[
-      {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',driver:'jamie',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',step:3,location:'Pontefract',client:'Crownline Motor Group',clientContact:'Fleet desk'},
-      {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',issue:'Collection contact has asked for a callback.'},
-      {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager'},
-      {id:'RL-1044',car:'MINI Cooper',plate:'DEMO 044',driver:'taylor',from:'Wakefield',to:'York',pick:'08:30',due:'11:00',step:4,location:'York',client:'Northbank Motors',clientContact:'Handover desk'}
-    ].map(job=>({...job,photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Confirm the registration with reception and ask for both keys.'}));
+    const jobs=walkthroughJobs(scenarioAt);
     jobs.forEach(addSampleRoute);
     const state={
-      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Taylor Reed',actorId:'taylor',side:'driver',text:'I’m at collection. Can someone follow up with the site contact?',at:Date.now()}]}},
+      demo:true,users,jobs,threads:{'RL-1043':{owner:'',status:'open',messages:[{id:1,name:'Priya Shah',actorId:'taylor',side:'driver',text:'I’m at Sheffield. Can you confirm whether the lease handback team is meeting me at the station entrance?',at:Date.now()}]}},
       read:{},audit:[],nextMessage:2,nextJob:1046,presence:{},shifts:[],nextShift:3
     };
     const sampleShifts=[[users[1],24],[users[2],4]];
@@ -79,6 +76,11 @@
     const url=new URL(path,location.href);
     path=url.pathname;
     const workspace=open(),current=workspace.users.find(people=>people.id===actorId&&people.active);
+    if(path==='/api/booking-request'){
+      if(input.action==='status')return trackBooking(workspace,input);
+      const result=input.action==='create'?submitBooking(workspace,{...input,name:'Alex Rowan (sample)',email:'alex@example.test'},()=>crypto.randomUUID(),Date.now()):trackBooking(workspace,input);
+      persist(workspace);return result;
+    }
     if(path==='/api/login'){
       const actor=workspace.users.find(person=>person.active&&person.login===input.login&&(person.previewPassword||'relay-preview')===input.password);
       requireThat(actor,'Choose one of the preview accounts.',401);
@@ -97,7 +99,7 @@
     if(path==='/api/state'){
       if(reviewClock(workspace,Date.now()).changed)persist(workspace);
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
-      return {...viewFor(mapWorkspace(workspace),current,presence),previewOnly:true,pushKey:null};
+      return {...viewFor(mapWorkspace(workspace),current,presence),bookings:bookingList(workspace,current),previewOnly:true,pushKey:null};
     }
     if(path==='/api/activity'){
       requireThat(current.role==='owner','Owner access required.',403);
@@ -139,6 +141,7 @@
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(['job','step','escalate-review','review-work-flag','review-question','review-decision'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
     if(typeof input.action==='string'&&input.action.startsWith('pay-'))applyPayAction(workspace,current,input,Date.now());
+    else if(input.action==='booking-quote'||(input.action==='job'&&input.booking))bookingStaffAction(workspace,current,input,Date.now());
     else if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
     else if(input.action==='photo'){
       const job=allowedJob(workspace,current,input.id);
