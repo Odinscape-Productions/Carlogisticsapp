@@ -12,6 +12,7 @@ import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 import { applyPayAction, jobMileageView, payResponse } from './pay.js';
 import { staffReport } from './staff-report.js';
 import { walkthroughJobs } from './walkthrough.js';
+import { matchTripToRoads, roadMatcherUrl, routeEvidence } from './routes.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
 const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png','relay-road.webp'].map(file=>['/'+file,file])]);
@@ -82,6 +83,8 @@ function fileBytes(data){
 }
 export function makeRelay(options){
   const {dbPath,origin,secure}=options;
+  const matcher=roadMatcherUrl(options.roadMatcher);
+  const matchesInProgress=new Set();
   if(dbPath!==':memory:')mkdirSync(dirname(dbPath),{recursive:true});
   const db=new DatabaseSync(dbPath);
   db.exec(`
@@ -320,7 +323,30 @@ export function makeRelay(options){
       if(req.method==='GET'&&/^\/api\/route\/RL-\d+$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
         const job=allowedJob(workspace,actor,route.split('/').at(-1));
-        response(res,200,{points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))});return;
+        response(res,200,routeEvidence(job,Boolean(matcher)&&office(actor)));return;
+      }
+      if(req.method==='POST'&&/^\/api\/route\/RL-\d+\/match$/.test(route)){
+        const workspace=state(),actor=actorFor(workspace,token),id=route.split('/').at(-2);
+        requireThat(office(actor),'Office access required.',403);
+        const job=allowedJob(workspace,actor,id),trip=job.trip;
+        requireThat(matcher,'Road matching is unavailable on this server.',503);
+        if(trip?.roadMatch?.complete&&trip.roadMatch.pointCount===trip.points.length){
+          response(res,200,routeEvidence(job,true));return;
+        }
+        requireThat(!matchesInProgress.has(id),'This journey is already being matched.',409);
+        matchesInProgress.add(id);
+        try{
+          const road=await matchTripToRoads(trip,matcher,options.matcherFetch??fetch);
+          const evidence=update(current=>{
+            const savedActor=actorFor(current,token),saved=allowedJob(current,savedActor,id);
+            requireThat(office(savedActor),'Office access required.',403);
+            requireThat(saved.trip?.endedAt===trip.endedAt&&saved.trip.points.length===road.pointCount,'The journey changed. Refresh and try again.',409);
+            saved.trip.roadMatch=road;
+            logEvent(current,savedActor,'Matched delivery route',id,road.at,{detail:{matchedLegs:road.matchedLegs,complete:road.complete}});
+            return routeEvidence(saved,true);
+          });
+          response(res,200,evidence);return;
+        }finally{matchesInProgress.delete(id)}
       }
       if(req.method==='GET'&&/^\/api\/photo\/[a-f0-9-]{36}$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -407,7 +433,8 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
   const {server}=makeRelay({
     dbPath:join(process.env.RELAY_DATA_DIR||'data','relay.sqlite'),origin,secure:production,development:!production,
     ownerLogin:(process.env.RELAY_OWNER_LOGIN||'').toLowerCase(),ownerPassword:process.env.RELAY_OWNER_PASSWORD,ownerName:process.env.RELAY_OWNER_NAME,
-    demo:process.env.RELAY_DEMO==='true',demoPassword:process.env.RELAY_DEMO_PASSWORD,pushContact:process.env.RELAY_PUSH_CONTACT
+    demo:process.env.RELAY_DEMO==='true',demoPassword:process.env.RELAY_DEMO_PASSWORD,pushContact:process.env.RELAY_PUSH_CONTACT,
+    roadMatcher:process.env.RELAY_OSRM_URL
   });
   server.listen(port,'0.0.0.0',()=>console.log('Relay Dispatch is listening on port '+port));
 }

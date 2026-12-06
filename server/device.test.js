@@ -6,9 +6,9 @@ import { runInNewContext } from 'node:vm';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
-const reportModules=['pay','activity','staff-report','walkthrough'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
+const reportModules=['pay','activity','staff-report','walkthrough','routes'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
 const map=read('../public/fleet-map.js').replace(/^export /gm,'');
-const previewSource='{\n'+domain+'\n'+reportModules+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
+const previewSource='{\n'+domain+'\n'+reportModules+'\n'+read('../preview/sample-routes.js')+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
 
 test('fleet map fits the viewport to the driver locations',()=>{
@@ -43,17 +43,23 @@ test('map gestures support dragging, pinch zoom, wheel zoom and keyboard control
   assert.equal(mapTools.view().zoom,8);
 });
 
-function browser(storage,{notification='default',locationDenied=false}={}){
+function browser(storage,{notification='default',locationDenied=false,mobile=false}={}){
   const notices=[],root={innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
   const modal={open:false,innerHTML:'',showModal(){this.open=true},close(){this.open=false}};
   const toast={textContent:''};
   const permission={state:'prompt',addEventListener(){}};
   let notificationRequests=0,locationRequests=0,watches=0;
+  const events={},entries=[null];
+  let index=0;
+  const history={get state(){return entries[index]},
+    replaceState(entry){entries[index]=entry},
+    pushState(entry){entries.splice(++index,entries.length,entry)},
+    back(){if(index>0)events.popstate({state:entries[--index]})}};
   const registration={showNotification:async(title,options)=>notices.push({title,...options})};
   const client=runInNewContext(previewSource+
-    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,driverJobs,navigationLink});',{
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,driverJobs,navigationLink,show,closeModal,fixAtTime,speedLabel});',{
     document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
-    window:{addEventListener(){}},navigator:{
+    window:{addEventListener:(type,fn)=>events[type]=fn},history,navigator:{
       onLine:true,
       permissions:{query:async()=>permission},
       serviceWorker:{register:async()=>registration,ready:Promise.resolve(registration),addEventListener(){}},
@@ -65,12 +71,12 @@ function browser(storage,{notification='default',locationDenied=false}={}){
     },
     Notification:{permission:notification,async requestPermission(){notificationRequests++;return this.permission='granted'}},
     isSecureContext:true,location:{href:'https://example.test/relay/',search:'',protocol:'https:'},
-    URL,URLSearchParams,crypto:{randomUUID},matchMedia:()=>({matches:false}),
+    URL,URLSearchParams,crypto:{randomUUID},matchMedia:query=>({matches:mobile&&query==='(pointer: coarse)'}),
     structuredClone,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     setInterval(){},clearInterval(){},setTimeout(){},clearTimeout(){}
   });
   return {
-    client,notices,toast,root,
+    client,notices,toast,root,modal,history,
     stats:()=>({notificationRequests,locationRequests,watches}),
     async signIn(login){
       await client.refresh(true);
@@ -79,6 +85,36 @@ function browser(storage,{notification='default',locationDenied=false}={}){
     }
   };
 }
+
+test('mobile Back closes a dialog, restores the previous screen and stays on the Jobs hub',async()=>{
+  const {client,modal,history,root,signIn}=browser(new Map(),{mobile:true});
+  await signIn('driver');
+  client.setPage('shifts');
+  client.show('test','','Test dialog','');
+  assert.equal(modal.open,true);
+  history.back();
+  assert.equal(modal.open,false);
+  assert.equal(history.state.screen,'shifts');
+  history.back();
+  assert.match(root.innerHTML,/<h1>My deliveries<\/h1>/);
+  history.back();
+  history.back();
+  assert.equal(history.state.screen,'jobs');
+  assert.match(root.innerHTML,/<h1>My deliveries<\/h1>/);
+});
+
+test('journey playback uses the original fix and reports missing speeds and gaps',()=>{
+  const {fixAtTime,speedLabel}=browser(new Map()).client;
+  const parked={at:1000,segment:0,speedMps:0},moving={at:5000,segment:0,speedMps:15};
+  const resumed={at:30000,segment:1,speedMps:null};
+  const points=[parked,moving,resumed];
+  assert.equal(fixAtTime(points,3000),parked);
+  assert.equal(fixAtTime(points,5500),null);
+  assert.equal(fixAtTime(points,30000),resumed);
+  assert.equal(speedLabel(parked.speedMps),'0 mph');
+  assert.equal(speedLabel(moving.speedMps),'34 mph');
+  assert.match(speedLabel(resumed.speedMps),/unavailable/i);
+});
 
 test('the internal walkthrough clears old browser data and offers dedicated staff sections',async()=>{
   const storage=new Map([['relay-walkthrough-v4',JSON.stringify({jobs:[{car:'Obsolete sample'}]})],['other-app','preserved']]);
@@ -109,7 +145,10 @@ test('office and owner open Jobs, and driver navigation follows the current vehi
     assert.match(session.root.innerHTML,/<h1>Payments<\/h1>/);
     if(role==='office')assert.match(session.root.innerHTML,/Record or edit mileage for RL-1042/);
     assert.equal((await session.client.api('/api/job-mileage?job=RL-1042')).driver,'jamie');
-    assert.equal((await session.client.api('/api/route/RL-1042')).points.length,4);
+    const route=await session.client.api('/api/route/RL-1042');
+    assert.ok(route.points.length>50);
+    assert.ok(route.road?.shape.length>10);
+    assert.equal(route.sample,true);
   }
   await driver.signIn('driver');
   assert.match(driver.root.innerHTML,/<h1>My deliveries<\/h1>/);

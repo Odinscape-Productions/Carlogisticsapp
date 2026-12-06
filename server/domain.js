@@ -8,6 +8,7 @@ export const STALE = 5 * 60_000;
 export const LIVE_FIX_AGE=75_000;
 export const LIVE_FIX_EXPIRY=24*60*60_000;
 const ROUTE_GAP=90_000;
+export const CAPTURE_GAP=20_000;
 const REVIEW_INTERVAL=30*60_000;
 const workClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'});
 const checkIns=['Waiting at collection','Waiting at delivery','On break','Available','Delayed'];
@@ -70,7 +71,7 @@ export function clearCompletedWarning(state,job,driver,user,now){
     changeAttention(state,job,user,{issue,warning:null},'Cleared pickup warning','Collection requirements completed or waived.',now);
   }
 }
-function distance(a,b){
+export function distance(a,b){
   const radians=degrees=>degrees*Math.PI/180;
   const dLat=radians(b.lat-a.lat),dLon=radians(b.lon-a.lon);
   const part=Math.sin(dLat/2)**2+Math.cos(radians(a.lat))*Math.cos(radians(b.lat))*Math.sin(dLon/2)**2;
@@ -380,21 +381,30 @@ function workAction(state,user,input,now){
   logEvent(state,user,'Reviewed work record',flag.id,now,{targetId:flag.worker});
 }
 function recordRoute(state,user,point,now){
-  if(point.accuracy>75)return;
   const job=state.jobs.find(item=>item.driver===user.id&&item.step>=2&&item.step<4&&item.trip&&!item.trip.endedAt);
   if(!job)return;
   const trip=job.trip,previous=trip.lastFix;
-  const gap=previous&&(trip.paused||now-previous.at>ROUTE_GAP);
+  const modern=trip.captureVersion===2,at=point.capturedAt??now;
+  if(point.accuracy>(modern?40:75)||at<trip.startedAt){
+    if(modern&&previous)trip.paused=true;
+    return;
+  }
+  if(previous&&at<=previous.at)return;
+  const gap=previous&&(trip.paused||at-previous.at>(modern?CAPTURE_GAP:ROUTE_GAP));
   const metres=previous?distance(previous,point):0;
-  if(previous&&!gap&&metres/Math.max(1,(now-previous.at)/1000)>60)return;
+  if(previous&&!gap&&metres-point.accuracy-previous.accuracy>(at-previous.at)/1000*65){
+    if(modern)trip.paused=true;
+    return;
+  }
   if(gap){trip.gaps++;trip.segment++;trip.paused=false}
   const last=trip.points.at(-1);
-  if(!last||gap||distance(last,point)>=Math.max(12,point.accuracy,last.accuracy)){
-    const legMetres=last&&!gap?distance(last,point):0;
+  const changed=last&&distance(last,point)>=Math.max(12,point.accuracy,last.accuracy);
+  if(!last||gap||changed||modern){
+    const legMetres=last&&!gap&&changed?distance(last,point):0;
     trip.metres+=legMetres;
-    trip.points.push({...point,at:now,segment:trip.segment,driverId:user.id,legMetres});
+    trip.points.push({...point,at,receivedAt:now,segment:trip.segment,driverId:user.id,legMetres});
   }
-  trip.lastFix={...point,at:now};
+  trip.lastFix={...point,at};
 }
 function fleetAction(state,user,input,now){
   const positions=state.livePositions??={};
@@ -408,6 +418,12 @@ function fleetAction(state,user,input,now){
       const tab=text(input.tab,80);
       requireThat(tab,'A driver session is required.');
       const point=liveFix(input.fix);
+      const capturedAt=input.fix.capturedAt,speed=input.fix.speedMps;
+      if(capturedAt!=null){
+        requireThat(Number.isSafeInteger(capturedAt)&&capturedAt>=now-20_000&&capturedAt<=now+5_000,'The GPS reading is stale or the device clock is incorrect.');
+        point.capturedAt=capturedAt;
+      }
+      point.speedMps=Number.isFinite(speed)&&speed>=0&&speed<=90?speed:null;
       if(input.resumed===true)pauseTracking(state,user.id);
       positions[user.id]={...point,at:now,tab,sharing:true};
       recordRoute(state,user,point,now);
@@ -535,7 +551,7 @@ export function applyAction(state,user,input,now=Date.now()){
         readiness==='off-shift'?'Clock on or confirm you are recording this status while clocked off.':'Share a current location or confirm you are continuing without it.',409);
       if(job.step===1){
         requireThat(!state.jobs.some(item=>item!==job&&item.driver===user.id&&item.step>=2&&item.step<4&&item.trip&&!item.trip.endedAt),'Complete the active delivery before logging another collection.',409);
-        job.trip={startedAt:now,points:[],metres:0,gaps:0,segment:0};
+        job.trip={startedAt:now,points:[],metres:0,gaps:0,segment:0,captureVersion:2};
       }
       if(job.step===2&&outstanding(job,driver,now).length&&!effectiveRules(job,driver,now).mute){
         requireThat(input.acknowledged===true,'Review the unfinished collection checklist before continuing.',409);
@@ -551,7 +567,10 @@ export function applyAction(state,user,input,now=Date.now()){
       if(job.step===4&&job.trip){
         const trip=job.trip;
         trip.endedAt=now;
-        if(trip.points.length<2||trip.gaps||trip.paused||!trip.lastFix||now-trip.lastFix.at>ROUTE_GAP)workFlag(state,user,'Delivery mileage record incomplete',now,job.id);
+        const captureGap=trip.captureVersion===2?CAPTURE_GAP:ROUTE_GAP;
+        trip.coverageIncomplete=Boolean(trip.points.length<2||trip.gaps||trip.paused||!trip.lastFix||
+          now-trip.lastFix.at>captureGap||(trip.captureVersion===2&&trip.points[0]?.at-trip.startedAt>captureGap));
+        if(trip.coverageIncomplete)workFlag(state,user,'Delivery mileage record incomplete',now,job.id);
         delete trip.lastFix;delete trip.paused;
       }else if(job.step===4)workFlag(state,user,'Delivery recorded without a route record',now,job.id);
       job.location=place;job.locationAt=now;job.check='';job.checkNote='';
@@ -661,7 +680,9 @@ export function viewFor(state,user,presence,now=Date.now()){
     online:state.users.some(person=>person.active&&office(person)&&person.available===true&&presence[person.id]?.active),
     jobs:jobs.map(job=>{
       const driver=state.users.find(person=>person.id===job.driver);
-      const trip=job.trip?{startedAt:job.trip.startedAt,endedAt:job.trip.endedAt,metres:job.trip.metres,gaps:job.trip.gaps,pointCount:job.trip.points.length}:undefined;
+      const trip=job.trip?{startedAt:job.trip.startedAt,endedAt:job.trip.endedAt,metres:job.trip.metres,gaps:job.trip.gaps,pointCount:job.trip.points.length,
+        captureVersion:job.trip.captureVersion,roadMetres:job.trip.roadMatch?.metres,roadComplete:job.trip.roadMatch?.complete,
+        roadMatchedAt:job.trip.roadMatch?.at,coverageIncomplete:job.trip.coverageIncomplete}:undefined;
       return {...job,trip,assignments:undefined,photos:job.photos.map(({actorId,...photo})=>photo),attentionHistory:office(user)?job.attentionHistory:undefined,siteStatus:job.siteState?.inside?'Inside collection site':job.siteState?.departed?'Departure detected':'Waiting for arrival',
         site:undefined,siteState:undefined,siteConfigured:Boolean(job.site),override:office(user)?job.override:undefined,pickupMuted:effectiveRules(job,driver,now).mute,
         outstanding:outstanding(job,driver,now)};

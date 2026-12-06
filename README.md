@@ -8,7 +8,7 @@ The [staff walkthrough](https://odinscape-productions.github.io/Carlogisticsapp/
 
 - Open **Jobs** to create and assign a vehicle move, check collection and delivery details, or download handover evidence.
 - Open **Payments → Job mileage** to enter or correct delivery miles. The owner can manage rates, verified hours and pay estimates under **Payments → Pay estimates**.
-- Open **Live map** and choose a driver or recorded route to see GPS points and last known locations. Continuous tracking while Google Maps covers Relay or the phone is locked requires a native Android integration.
+- Open **Live map** and choose a driver or recorded route. Use **Play journey** and the timeline to review recorded fixes, device speed and gaps. Continuous tracking while Google Maps covers Relay or the phone is locked requires a native Android integration.
 - Drivers open **Jobs** for their next vehicle and use Google Maps to navigate to the collection or drop-off. **Record handover** captures condition, odometer, a named acknowledgement and photos.
 
 ## Run locally
@@ -25,6 +25,8 @@ The server creates its SQLite workspace on first boot. Demo accounts are `office
 The repository includes a Dockerfile and a Render Blueprint for one service with a persistent disk in Frankfurt. The Blueprint uses a paid instance and disk. Create a Blueprint in the host's dashboard, select this private repository, and enter the owner and separate demo secrets there. The service publishes an HTTPS address and reports readiness at `/health`. Share that address and a regular demo login with your reviewer. The login is enforced by the server.
 
 The same container can run on another Node/Docker host with a persistent writable volume at `/app/data` and an HTTPS reverse proxy. Set `RELAY_PUBLIC_ORIGIN` to the exact public origin on other hosts or when using a custom domain. Render supplies its default HTTPS URL. Keep `NODE_ENV=production` for HTTPS cookies. The configured disk belongs to a single instance and a redeploy can briefly interrupt that instance.
+
+To enable **Match recorded route**, set `RELAY_OSRM_URL` to the base URL of a trusted OSRM service with a driving profile and road data for the coverage area. Relay sends recorded coordinates, sample times and accuracy-derived search radii to that service when an office or owner account requests matching on a completed delivery. Without this setting, raw fixes and playback are available and mileage can be entered from verified records. The walkthrough includes simulated matches using OpenStreetMap road geometry.
 
 ## Android installation, notifications and location
 
@@ -47,9 +49,9 @@ In **Inbox → Job updates**, drivers can see what changed, including the previo
 
 ### Live driver map and incidents
 
-- Use **Shift** to clock on and off. Drivers can share location while clocked on and stop sharing at any time. Relay requests a fix about every 25 seconds while the page is visible. Only office and owner accounts see the fleet. The map shows one recent fix per driver. It switches to **Last known** upon clock-off, stopping sharing or after 75 seconds without an update. The last fix expires from the map after 24 hours and is kept in server memory.
-- Drag to pan, pinch or use the wheel to zoom, or focus the map and use arrow keys and plus or minus. Select a driver in the list to see their status and focus their latest fix.
-- Relay records a route and estimated GPS mileage only while clocked on after **Mark collected** and before **Mark delivered**. A long GPS or shift gap starts a new segment so Relay does not count the gap as mileage. Office and owner can open **View delivery route** in a job record.
+- Use **Shift** to clock on and off. Drivers can share location while clocked on and stop sharing at any time. In the visible app, Relay watches for fixes and accepts updates at least four seconds apart as the device supplies them. The map switches to **Last known** upon clock-off, stopping location sharing or after 75 seconds without an update. The last fix expires from the map after 24 hours.
+- Use the overlay arrows and plus or minus buttons, drag to pan, pinch or use the wheel to zoom. The focused map also supports arrow keys and plus or minus. Select a driver to focus their latest fix.
+- Relay records GPS fixes only while clocked on after **Mark collected** and before **Mark delivered**. Playback displays sampled positions, UK time, device-reported mph when available, and breaks in coverage. Raw GPS mileage is a point-to-point estimate. A configured OSRM service can match sufficiently dense fixes to roads and estimate road mileage. Gaps and rejected matches leave incomplete traces for dispatch to check. Use the source fixes and handover or odometer evidence when verifying mileage.
 - **Shifts** flags job steps logged off-shift, overdue scheduled collection or delivery records, active handovers left unconfirmed at clock-off, and incomplete mileage. Office staff and the owner can record a review outcome. Relay does not infer off-shift travel, calculate deductions or alter payroll.
 - Use **Breakdown or stranded** to alert dispatch. A clocked-on driver can attach GPS or use a fresh shared fix. Drivers can also enter a road, junction or landmark. Check for confirmation that the report was sent. Office and owner see who needs help and can acknowledge and resolve the report. The driver sees the response. Location included in an incident stays with that report.
 - The public preview uses fictional positions and local reports. Use a Driver tab and an Office or Owner tab in the same browser to try the flow. The hosted build provides real cross-device location and push.

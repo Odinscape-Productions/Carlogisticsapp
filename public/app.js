@@ -27,11 +27,15 @@ const notificationScreens=['jobs','support','updates','device','live','attention
 const seen=new Set(),seenJobUpdates=new Set();
 const seenIncidents=new Set(),seenReviews=new Map(),seenReviewQuestions=new Map();
 let activeDriverWarning='',readingReview='';
-let liveTimer=null,liveGeneration=0,liveWrite=null,lastLiveError='',lastSuccessfulLive=0,incidentFix=null;
+let liveTimer=null,liveWatch=null,lastCaptureAt=0,liveGeneration=0,liveWrite=null,lastLiveError='',lastSuccessfulLive=0,incidentFix=null;
 let interruptedTracking=false;
+const sharingLocation=()=>liveTimer!==null||liveWatch!==null;
 let selectedDriver='',fleetTrip=null;
+let playbackTime=null,playbackFrame=null,playbackRate=30,playbackTick=null;
+const playbackClock=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'medium',timeZone:'Europe/London'});
 let jobsFilter='open',paySection='estimates';
 let sampleMovement=0;
+let navigationSession='',navigationRestoring=false,navigationGuard=false,navigationArmed=false;
 const jobDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short'}).format();
 let gpsRevision=0,gpsGeneration=0;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -106,9 +110,12 @@ function announce(count){
   notifyDevice('A new support message is ready to read.','support','relay-support');
 }
 function showLogin(error=''){
+  navigationSession='';
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();seenIncidents.clear();seenReviews.clear();attentionFilter='open';conversation='';pushActive=false;signedInGeneration++;stopGPS();stopLiveTracking();fleetMapView('fit');
   seenReviewQuestions.clear();activeDriverWarning='';readingReview='';
   if(modal.open)closeModal(false);
+  stopPlayback();
+  playbackTime=null;
   selectedDriver='';fleetTrip=null;jobsFilter='open';paySection='estimates';
   activityFilter=new URLSearchParams();resetActivity();
   payStaff='';payFrom='';payTo='';payRecords=null;payRequest++;
@@ -140,7 +147,7 @@ function render(){
     root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav>'+(data.demo?'<div class="end eyebrow">Sample workspace</div>':'')+'</aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(pageTitle())+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Settings','page','device','link')+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="driver-readiness"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   }
   updateCues();
-  if(fleetPageOpen())syncFleetRoute();
+  if(fleetPageOpen()){syncFleetRoute();syncPlayback()}
   redrawFleet();
 }
 function officeIndicator(){return pill(data.online?'Office available':'Office offline',data.online?'green':'')}
@@ -187,8 +194,53 @@ function permissionSetup(){
     button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
 function pageContent(){return ({attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
+function currentNavigation(overlay=false){
+  return {relay:navigationSession,screen:page,conversation,overlay};
+}
+function startNavigation(){
+  if(!globalThis.history)return;
+  navigationSession=crypto.randomUUID();
+  navigationGuard=matchMedia('(display-mode: standalone)').matches||matchMedia('(pointer: coarse)').matches||navigator.standalone===true;
+  navigationArmed=false;
+  history.replaceState(currentNavigation(),'');
+  armNavigationGuard();
+}
+function armNavigationGuard(){
+  if(!navigationSession||!navigationGuard||navigationArmed||navigator.userActivation?.hasBeenActive===false)return;
+  history.replaceState({relay:navigationSession,home:true},'');
+  history.pushState(currentNavigation(),'');
+  navigationArmed=true;
+}
+function recordNavigation(overlay=false){
+  if(!navigationSession||navigationRestoring)return;
+  const prior=history.state,next=currentNavigation(overlay);
+  if(prior?.relay===next.relay&&prior.screen===next.screen&&prior.conversation===next.conversation&&prior.overlay===next.overlay)return;
+  if(prior?.overlay&&!overlay)history.replaceState(next,'');
+  else history.pushState(next,'');
+}
+function restoreNavigation(entry){
+  if(!data||!navigationSession)return;
+  const sameSession=entry?.relay===navigationSession;
+  navigationRestoring=true;
+  try{
+    if(sameSession&&entry.screen===page&&entry.conversation===conversation){
+      closeModal();
+      if(entry.overlay)history.replaceState(currentNavigation(),'');
+    }else{
+      const next=sameSession&&entry.screen?entry.screen:'jobs';
+      setPage(next);
+      if(next==='support'&&entry.conversation&&jobById(entry.conversation))setThread(jobById(entry.conversation));
+      if(navigationGuard&&(!sameSession||entry.home)){
+        history.replaceState({relay:navigationSession,home:true},'');
+        history.pushState(currentNavigation(),'');
+      }else if(entry?.overlay)history.replaceState(currentNavigation(),'');
+    }
+  }finally{navigationRestoring=false}
+}
 function setPage(id){
+  if(page==='live'&&id!=='live')stopPlayback();
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
+  recordNavigation();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
   root.querySelector('h1')?.focus();
   if(page==='activity')loadActivity();
@@ -395,7 +447,7 @@ function driverSafety(){
 }
 function sharingStatus(){
   if(!data.shift)return 'Clock on to share your location and record delivery mileage.';
-  if(liveTimer===null)return data.previewOnly?'Try live sharing using sample locations.':'Share your location with dispatch during a job.';
+  if(!sharingLocation())return data.previewOnly?'Try live sharing using sample locations.':'Share your location with dispatch during a job.';
   if(!lastSuccessfulLive||Date.now()-lastSuccessfulLive>=75000)return 'Waiting for a GPS fix. Keep Relay open.';
   return 'Last shared at '+when.format(lastSuccessfulLive)+'. Keep Relay open for updates.';
 }
@@ -404,8 +456,10 @@ function updateSharingStatus(){
   if(label)label.textContent=sharingStatus();
 }
 function liveDescription(fix){
-  return fix?(fix.fresh?'Live · '+when.format(fix.at):'Last known · '+date.format(fix.at))+' · ±'+fix.accuracy+' m':'Location unavailable';
+  return fix?(fix.fresh?'Live · '+when.format(fix.at):'Last known · '+date.format(fix.at))+' · ±'+fix.accuracy+' m'+
+    (fix.fresh&&Number.isFinite(fix.speedMps)?' · '+speedLabel(fix.speedMps):''):'Location unavailable';
 }
+const speedLabel=speed=>Number.isFinite(speed)?Math.round(speed*2.236936)+' mph':'Speed unavailable';
 function fleetPoints(){
   const points=Object.entries(data.livePositions||{}).map(([id,fix])=>({...fix,key:id,label:name(id),selected:selectedDriver===id}));
   for(const incident of data.incidents||[]){
@@ -418,7 +472,12 @@ function redrawFleet(){
   if(!fleetPageOpen()||!data||!inOffice())return;
   const canvas=root.querySelector('#fleet-map');
   bindFleetMap(canvas,redrawFleet);
-  drawFleetMap(canvas,fleetPoints(),fleetTrip?.points||[]);
+  const playback=playbackTime!==null;
+  const points=playback?[]:fleetPoints();
+  const fix=playback?fixAtTime(fleetTrip?.points||[],playbackTime,fleetTrip?.gapMs):null;
+  if(fix)points.push({...fix,label:'Playback',playback:true});
+  const road=fleetTrip?.road;
+  drawFleetMap(canvas,points,road?.shape||[],road?.complete?[]:fleetTrip?.points||[]);
 }
 function clockButton(){
   return button(data.shift?'Clock off':'Clock on',data.shift?'clock-out':'clock-in','','primary');
@@ -432,7 +491,7 @@ function shiftsPage(){
     (flag.review?'<p>'+esc(flag.review.note)+'</p><small>Reviewed by '+esc(flag.review.by)+'</small>':'')+'</div><div class="actions">'+pill(flag.review?'Reviewed':'Needs review',flag.review?'green':'amber')+'</div></article>').join('');
   const controls='<div class="actions">'+(!inOffice()?button('My pay','page','pay','link'):'')+clockButton()+'</div>';
   const sharing=!inOffice()?'<div class="callout"><span id="driver-sharing-status">'+esc(sharingStatus())+'</span>'+
-    (data.shift?button(liveTimer!==null?'Stop sharing':data.previewOnly?'Share sample location':'Share location','live-toggle'):'')+'</div>':'';
+    (data.shift?button(sharingLocation()?'Stop sharing':data.previewOnly?'Share sample location':'Share location','live-toggle'):'')+'</div>':'';
   const header=intro(inOffice()?'Shifts':'Shift',data.shift?'Clocked on since '+when.format(data.shift.inAt)+'.':'You’re clocked off.',controls);
   const historyPanel=panel('Shift history','','<ul class="panelbody fleet-list">'+(history||'<li class="empty">No shifts recorded.</li>')+'</ul>');
   return header+(inOffice()?historyPanel:sharing+'<div class="split">'+historyPanel+
@@ -465,10 +524,17 @@ function fleetRouteSummary(){
   const job=fleetTrip&&jobById(fleetTrip.id),driver=person(selectedDriver),fix=data.livePositions?.[selectedDriver];
   if(!driver&&!job)return '<div class="map-selection"><p>Choose a delivery or driver to see their location and recorded route.</p></div>';
   const trip=job?.trip,jobLocation=job?.location?'<small>Last town reported '+esc(job.location)+'</small>':'';
-  const routeStatus=trip?.pointCount?mileage(trip)+(trip.endedAt?' · Completed route':' · Route so far'):
+  const routeStatus=trip?.pointCount?mileage(trip)+(trip.endedAt?' · Completed journey':' · Journey in progress'):
     job?.step>=2?'No route points received':'Delivery route starts at collection';
+  const road=fleetTrip?.road;
+  const coverage=road&&!road.complete?'<small>Partial road match. Unmatched segments are excluded from road mileage.</small>':
+    fleetTrip?.coverageIncomplete?'<small>GPS gaps in this journey.</small>':'';
+  const unmatched=job&&trip?.pointCount&&fleetTrip?.loaded&&!road?'<small>Showing GPS fixes. Road mileage is pending.</small>':'';
+  const matchButton=fleetTrip?.matchingAvailable&&trip?.endedAt&&trip.pointCount>=2&&!road?.complete?
+    button('Match recorded route','match-road',job.id):'';
   return '<div class="map-selection"><div><strong>'+esc(job?job.car+' · '+job.id:driver.name)+'</strong><small>'+esc((job?name(job.driver)+' · ':'')+liveDescription(fix))+'</small>'+
-    (job?'<small>'+esc(job.from+' → '+job.to+' · '+routeStatus)+'</small>'+jobLocation:'')+'</div><div class="actions">'+
+    (job?'<small>'+esc(job.from+' → '+job.to+' · '+routeStatus)+'</small>'+jobLocation:'')+
+    (fleetTrip?.sample?'<small>Simulated journey on mapped roads.</small>':'')+coverage+unmatched+'</div><div class="actions">'+matchButton+
     button('Show fleet','clear-route','','link')+'</div></div>';
 }
 function fleetRouteOptions(){
@@ -476,12 +542,16 @@ function fleetRouteOptions(){
   return '<option value="">Choose a delivery</option>'+routes.map(job=>'<option value="'+esc(job.id)+'">'+esc(job.id+' · '+job.car)+'</option>').join('');
 }
 function fleetMapPanel(){
-  const tools=[['Fit map','fit'],['Zoom in','in'],['Zoom out','out'],['North','north'],['South','south'],['West','west'],['East','east']];
-  const legend='<div class="fleet-legend"><span class="legend-live">Live</span><span class="legend-last">Last known</span><span class="legend-route">Recorded route</span><span class="legend-incident">Incident</span></div>';
-  const controls='<div class="actions map-controls">'+tools.map(([label,key])=>button(label,'map-view',key)).join('')+'</div>';
+  const control=(symbol,key,label)=>'<button type="button" class="map-control map-'+key+'" data-action="map-view" data-id="'+key+'" aria-label="'+label+'" title="'+label+'">'+symbol+'</button>';
+  const controls='<div class="map-zoom" role="group" aria-label="Map zoom">'+control('+','in','Zoom in')+control('−','out','Zoom out')+control('⤢','fit','Fit map')+'</div>'+
+    '<div class="map-pan" role="group" aria-label="Pan map">'+control('↑','north','Pan north')+control('←','west','Pan west')+control('→','east','Pan east')+control('↓','south','Pan south')+'</div>';
+  const legend='<div class="fleet-legend"><span class="legend-live">Live</span><span class="legend-last">Last known</span><span class="legend-route">Matched road</span><span class="legend-incident">Incident</span></div>';
+  const playback='<div class="journey-controls" id="journey-controls" hidden><div class="actions">'+button('Play journey','play-journey')+
+    '<label>Playback speed <select id="journey-rate"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option></select></label>'+
+    '<span id="journey-status"></span></div><label>Journey timeline<input id="journey-slider" type="range" min="0" value="0" step="1"></label></div>';
   return panel('Driver locations','<label>Recorded route<select id="fleet-route">'+fleetRouteOptions()+'</select></label>','<div id="fleet-route-summary">'+fleetRouteSummary()+'</div>'+
-    controls+'<canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan, plus and minus zoom."></canvas>'+
-    '<div class="map-footer">'+legend+'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div>','fleet-panel');
+    '<div class="map-stage"><canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan, plus and minus zoom."></canvas>'+controls+'</div>'+
+    '<div class="map-footer">'+legend+'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div>'+playback,'fleet-panel');
 }
 function reportIncident(){
   const open=(data.incidents||[]).find(item=>item.status!=='resolved');
@@ -710,7 +780,8 @@ async function jobMileage(id){
     const payee=details.eligibleDrivers.length>1?'<label>Payee<select name="staff" required>'+details.eligibleDrivers.map(id=>
       '<option value="'+esc(id)+'"'+(details.driver===id?' selected':'')+'>'+esc(name(id))+'</option>').join('')+'</select></label>':
       '<p><strong>Driver</strong> '+esc(name(details.driver))+'</p>';
-    const gps=details.gpsMiles===null?'No GPS mileage recorded':details.gpsMiles.toFixed(2)+' mi recorded by GPS';
+    const gps=details.roadMiles!=null?details.roadMiles.toFixed(2)+' mi · '+(details.roadComplete?'Road-matched estimate':'Partial road match'):
+      details.gpsMiles===null?'No GPS mileage recorded':details.gpsMiles.toFixed(2)+' mi · Estimate from GPS points';
     const recorded=details.recorded;
     const latest=recorded?'<p><strong>Saved mileage</strong> '+esc(recorded.miles.toFixed(2))+' mi · '+esc(recorded.by)+' · '+esc(date.format(recorded.confirmedAt))+'</p><p>'+esc(recorded.reason)+'</p>':'';
     const history=details.history.length>1||(!recorded&&details.history.length)?'<details><summary>Mileage history</summary><ul>'+details.history.slice().reverse().map(entry=>
@@ -718,7 +789,7 @@ async function jobMileage(id){
     const reassigned=!recorded&&details.history.length?'<p class="muted">The previous mileage was recorded for an earlier assignment. Enter the miles for this assignment.</p>':'';
     const dayField=details.completed?(details.completedDay?'<p class="muted">Delivered '+esc(details.completedDay)+'</p>':
       field('Verified delivery date','completedDay','','required type="date" max="'+jobDate()+'"')):'';
-    const miles=recorded?.miles??(details.gpsUsable?details.gpsMiles:null);
+    const miles=recorded?.miles??(details.gpsUsable?(details.roadMiles??details.gpsMiles):null);
     show('pay-mileage',id,title,form('pay-mileage',hide('job',id)+hide('mileageRevision',details.revision)+
       payee+dayField+'<p class="muted">'+esc(gps)+'</p>'+latest+reassigned+history+
       field('Delivery miles','miles',miles?.toFixed(2)??'','required type="number" inputmode="decimal" step="0.01" min="0" max="99999.99"')+
@@ -825,12 +896,14 @@ function show(kind,id,title,body){
   modalKind=kind;modalId=id;
   if(!modal.open)returnFocus=document.activeElement;
   modal.innerHTML='<div class="panelhead"><h2 id="modal-title">'+esc(title)+'</h2>'+button('Close','close','','link')+'</div>'+body;
-  if(!modal.open)modal.showModal();
+  if(!modal.open){modal.showModal();recordNavigation(true)}
 }
 function closeModal(focus=true){
+  const back=modal.open&&focus&&navigationSession&&!navigationRestoring&&history.state?.relay===navigationSession&&history.state.overlay;
   if(modal.open)modal.close();
   modalKind='';modalId='';
   if(focus&&returnFocus?.isConnected)returnFocus.focus();
+  if(back)history.back();
 }
 function contactDetails(job){
   const details=[['Client',job.client],['Client contact',job.clientContact],['Collection contact',job.collectionContact],['Delivery contact',job.deliveryContact]];
@@ -840,7 +913,8 @@ function addresses(job){
   return '<div class="two job-addresses"><div><small>Collection · '+esc(job.pick)+'</small><address>'+esc(job.collectionAddress||job.from)+'</address></div><div><small>Delivery due · '+esc(job.due)+'</small><address>'+esc(job.deliveryAddress||job.to)+'</address></div></div>';
 }
 function mileage(trip){
-  return trip?.pointCount>=2?(trip.metres/1609.344).toFixed(1)+' GPS miles':'Mileage unavailable';
+  if(Number.isFinite(trip?.roadMetres))return (trip.roadMetres/1609.344).toFixed(1)+(trip.roadComplete?' mi road-matched estimate':' mi partial road match');
+  return trip?.pointCount>=2?(trip.metres/1609.344).toFixed(1)+' mi GPS point estimate':'Mileage unavailable';
 }
 function routeSummary(job){
   if(!job.trip)return '';
@@ -971,7 +1045,7 @@ function step(job,place){
 async function prepareDriver(job){
   const place=modalKind==='step'?modal.querySelector('[name="location"]')?.value:undefined;
   if(!data.shift)await act('clock-in');
-  if(liveTimer===null)await toggleLiveSharing();
+  if(!sharingLocation())await toggleLiveSharing();
   else await publishLiveFix();
   await refresh(true);
   if(job&&jobById(job.id)?.step===job.step)step(jobById(job.id),place);
@@ -1075,65 +1149,82 @@ async function requestLocation(){
   }catch(error){notify(locationFailure(error))}
   updatePermissionView();
 }
+const liveGpsOptions={timeout:12000,maximumAge:0,enableHighAccuracy:true};
+function deviceFix({coords,timestamp}){
+  return {lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy,
+    speedMps:coords.speed??null,capturedAt:Number.isFinite(timestamp)?Math.round(timestamp):Date.now()};
+}
 async function getDeviceFix(timeout){
   if(!canLocate())throw new Error('Location access is unavailable here.');
-  const {coords}=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{timeout,maximumAge:0,enableHighAccuracy:true}));
-  return {lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy};
+  const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{...liveGpsOptions,timeout}));
+  return deviceFix(position);
 }
 function stopLiveTracking(){
   liveGeneration++;
   if(liveTimer!==null)clearInterval(liveTimer);
-  liveTimer=null;lastLiveError='';lastSuccessfulLive=0;interruptedTracking=false;
+  if(liveWatch!==null)navigator.geolocation.clearWatch(liveWatch);
+  liveTimer=null;liveWatch=null;lastCaptureAt=0;lastLiveError='';lastSuccessfulLive=0;interruptedTracking=false;
 }
-async function publishLiveFix(){
-  if(!data?.shift||liveTimer===null||document.hidden||liveWrite)return;
+function liveFailure(error,generation){
+  if(generation!==liveGeneration)return;
+  const message=locationFailure(error);
+  if(lastLiveError!==message)notify(message);
+  lastLiveError=message;
+  if(error.code===1){
+    stopLiveTracking();
+    api('/api/action',{action:'live-stop',tab}).catch(()=>{});
+    render();
+  }
+}
+async function publishLiveFix(captured){
+  if(!data?.shift||!sharingLocation()||document.hidden||liveWrite)return;
   const generation=liveGeneration;
   const task=(async()=>{
-    const fix=data.previewOnly?{lat:53.521,lon:-1.132+Math.min(sampleMovement++,12)*0.002,accuracy:24}:await getDeviceFix(12000);
-    if(generation!==liveGeneration||liveTimer===null||document.hidden)return;
+    const fix=captured||(data.previewOnly?{lat:53.521,lon:-1.132+Math.min(sampleMovement++,12)*0.001,accuracy:24,capturedAt:Date.now()}:await getDeviceFix(12000));
+    if(generation!==liveGeneration||!sharingLocation()||document.hidden)return;
+    if(!interruptedTracking&&fix.capturedAt-lastCaptureAt<4000)return;
     const resumed=interruptedTracking;
     interruptedTracking=false;
     try{await api('/api/action',{action:'live-position',tab,fix,resumed})}
-    catch(error){if(generation===liveGeneration&&resumed)interruptedTracking=true;throw error}
-    if(generation!==liveGeneration||document.hidden)return;
+    catch(error){if(generation===liveGeneration)interruptedTracking=true;throw error}
+    if(generation!==liveGeneration)return;
+    lastCaptureAt=fix.capturedAt;
     lastSuccessfulLive=Date.now();
     lastLiveError='';
   })();
   liveWrite=task;
-  try{await task}catch(error){
-    if(generation!==liveGeneration)return;
-    const message=locationFailure(error);
-    if(lastLiveError!==message)notify(message);
-    lastLiveError=message;
-    if(error.code===1){
-      stopLiveTracking();
-      api('/api/action',{action:'live-stop',tab}).catch(()=>{});
-      render();
-    }
-  }finally{if(liveWrite===task)liveWrite=null;updateSharingStatus()}
+  try{await task}catch(error){liveFailure(error,generation)}
+  finally{if(liveWrite===task)liveWrite=null;updateSharingStatus()}
 }
 async function finishLiveSharing(){
-  const active=liveTimer!==null;
+  const active=sharingLocation();
   stopLiveTracking();
   if(!active)return;
   try{await liveWrite}catch{}
   await api('/api/action',{action:'live-stop',tab});
 }
 async function toggleLiveSharing(){
-  if(liveTimer!==null){
+  if(sharingLocation()){
     try{await finishLiveSharing();notify('Location sharing stopped.')}
     catch{notify('This device stopped sharing. The last fix may remain visible until it expires.')}
     render();return;
   }
   if(!data.shift){notify('Clock on before sharing location.');return}
   if(!data.previewOnly&&!canLocate()){notify('Open Relay in an HTTPS browser with location access.');return}
-  liveTimer=setInterval(publishLiveFix,25000);
-  render();
-  await publishLiveFix();
+  if(data.previewOnly){
+    liveTimer=setInterval(()=>publishLiveFix(),5000);
+    render();await publishLiveFix();
+  }else{
+    const generation=liveGeneration;
+    liveWatch=navigator.geolocation.watchPosition(position=>publishLiveFix(deviceFix(position)),error=>liveFailure(error,generation),liveGpsOptions);
+    render();await publishLiveFix();
+  }
 }
 function trackJob(job){
+  stopPlayback();
+  playbackTime=null;
   selectedDriver=job.driver;
-  fleetTrip={id:job.id,points:[],loading:false};
+  fleetTrip={id:job.id,points:[],loading:false,loaded:false};
   const fix=data.livePositions?.[selectedDriver];
   if(!job.trip?.pointCount&&fix)fleetMapView('focus',fix);
   else fleetMapView('fit');
@@ -1142,14 +1233,73 @@ function trackJob(job){
 async function refreshTrip(){
   if(!fleetPageOpen()||!fleetTrip||fleetTrip.loading)return;
   const selected=fleetTrip,job=jobById(selected.id);
-  if(!job?.trip||job.trip.pointCount===selected.points.length)return;
+  if(!job?.trip||(selected.loaded&&job.trip.pointCount===selected.points.length&&
+    job.trip.roadMatchedAt===selected.road?.at&&Boolean(job.trip.endedAt)===Boolean(selected.endedAt)))return;
   selected.loading=true;
   try{
     const current=await api('/api/route/'+encodeURIComponent(selected.id));
     if(fleetTrip!==selected)return;
     if(!selected.points.length&&current.points.length)fleetMapView('fit');
-    selected.points=current.points;redrawFleet();
+    Object.assign(selected,current,{loaded:true});
+    updateFleetPanels();
   }catch{}finally{selected.loading=false}
+}
+function fixAtTime(points,at,gap=20_000){
+  if(!points.length||at<points[0].at)return null;
+  let left=0,right=points.length;
+  while(left+1<right){
+    const middle=Math.floor((left+right)/2);
+    if(points[middle].at<=at)left=middle;
+    else right=middle;
+  }
+  const point=points[left],next=points[left+1];
+  if(at>point.at&&next&&(next.segment!==point.segment||next.at-point.at>gap))return null;
+  return point;
+}
+function stopPlayback(){
+  if(playbackFrame!==null)cancelAnimationFrame(playbackFrame);
+  playbackFrame=null;
+  playbackTick=null;
+}
+function syncPlayback(){
+  const controls=root.querySelector('#journey-controls');
+  if(!controls)return;
+  const points=fleetTrip?.points||[];
+  controls.hidden=points.length<2;
+  if(controls.hidden)return;
+  const first=points[0].at,last=points.at(-1).at,time=playbackTime??first;
+  const slider=controls.querySelector('#journey-slider');
+  slider.max=Math.ceil((last-first)/1000);
+  slider.value=Math.round((time-first)/1000);
+  slider.setAttribute('aria-valuetext',playbackClock.format(time));
+  controls.querySelector('#journey-rate').value=String(playbackRate);
+  controls.querySelector('[data-action="play-journey"]').textContent=playbackFrame===null?'Play journey':'Pause';
+  const fix=fixAtTime(points,time,fleetTrip.gapMs);
+  controls.querySelector('#journey-status').textContent=playbackClock.format(time)+' · '+
+    (fix?speedLabel(fix.speedMps)+(Number.isFinite(fix.speedMps)?' · Device GPS':''):'GPS gap');
+}
+function playbackStep(now){
+  const last=fleetTrip?.points.at(-1)?.at;
+  if(last==null||!fleetPageOpen()){stopPlayback();return}
+  playbackTime=Math.min(last,playbackTime+Math.max(0,now-(playbackTick??now))*playbackRate);
+  playbackTick=now;
+  if(playbackTime>=last)stopPlayback();
+  else playbackFrame=requestAnimationFrame(playbackStep);
+  syncPlayback();redrawFleet();
+}
+function togglePlayback(){
+  const points=fleetTrip?.points;
+  if(!points||points.length<2)return;
+  if(playbackFrame!==null)stopPlayback();
+  else{
+    if(playbackTime===null||playbackTime>=points.at(-1).at)playbackTime=points[0].at;
+    playbackFrame=requestAnimationFrame(playbackStep);
+  }
+  syncPlayback();redrawFleet();
+}
+function clearFleetRoute(){
+  stopPlayback();playbackTime=null;fleetTrip=null;selectedDriver='';
+  fleetMapView('fit');
 }
 async function installRelay(){
   if(!installEvent){notify('In Chrome on Android, open the menu and choose Install app or Add to Home screen.');return}
@@ -1208,6 +1358,7 @@ function readSelected(){
 function setThread(job){
   if(page!=='support'){query='';inboxFilter='';page='support'}
   conversation=job.id;closeModal(false);render();readSelected();
+  recordNavigation();
   const log=root.querySelector('#message-log');
   if(log)log.scrollTop=log.scrollHeight;
   if(innerWidth<=750)root.querySelector('.inbox-thread')?.scrollIntoView({block:'start'});
@@ -1233,6 +1384,7 @@ function updateFleetPanels(){
     updateList(selector,next.content.querySelector(selector).innerHTML);
   }
   syncFleetRoute();
+  syncPlayback();
   redrawFleet();
 }
 function updateView(force){
@@ -1351,7 +1503,7 @@ async function refresh(force=false){
     const newWarning=warning&&warning.at!==jobById(gpsJob)?.warning?.at;
     const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
     if(gpsJob&&(!watchJob||watchJob.step>=3||(watchJob.collectionRevision||0)!==gpsRevision))stopGPS();
-    if(!snapshot.shift&&(liveTimer!==null||gpsJob)){stopLiveTracking();stopGPS()}
+    if(!snapshot.shift&&(sharingLocation()||gpsJob)){stopLiveTracking();stopGPS()}
     if(initial){page=notificationScreens.includes(initialScreen)?initialScreen:'jobs';paySection=officeSnapshot&&snapshot.user.role!=='owner'?'mileage':'estimates';firstSnapshot=false}
     data=snapshot;
     networkOnline=true;
@@ -1371,6 +1523,7 @@ async function refresh(force=false){
       notifyDevice('Your assigned jobs have changed. Check Relay when parked.','updates','relay-job-details');
     }
     updateView(force||initial);
+    if(initial)startNavigation();
     syncReviewDialog();
     if(page==='activity'&&owner()){
       if(!activityFilter.has('hidden')&&person(activityFilter.get('staff'))?.activityHidden)changeActivityFilter('staff','');
@@ -1486,7 +1639,7 @@ document.addEventListener('click',async event=>{
       case 'live-toggle':if(!inOffice())await toggleLiveSharing();break;
       case 'clock-in':
         await act('clock-in');notify('Clocked on.');
-        if(!inOffice()&&data.shift&&liveTimer===null)await toggleLiveSharing();
+        if(!inOffice()&&data.shift&&!sharingLocation())await toggleLiveSharing();
         break;
       case 'clock-out':
         stopLiveTracking();stopGPS();await act('clock-out');notify('Clocked off.');
@@ -1499,16 +1652,26 @@ document.addEventListener('click',async event=>{
         notify('Report acknowledged. The driver can see your response.');
       }break;
       case 'map-view':if(inOffice()){fleetMapView(id);redrawFleet()}break;
+      case 'play-journey':if(inOffice()&&fleetPageOpen())togglePlayback();break;
+      case 'match-road':if(inOffice()&&fleetTrip?.id===id){
+        const selected=fleetTrip;
+        target.disabled=true;
+        try{
+          const match=await api('/api/route/'+encodeURIComponent(id)+'/match',{});
+          if(fleetTrip===selected){Object.assign(selected,match);await refresh(true)}
+          notify(match.road?.complete?'Road match saved.':'Road match checked. Review the unmatched mileage.');
+        }finally{target.disabled=false}
+      }break;
       case 'select-driver':if(inOffice()){
         const next=data.jobs.filter(job=>job.driver===id&&job.step<4).sort(driverWorkOrder)[0];
         if(next){const pending=trackJob(next);updateFleetPanels();await pending}
         else{
-          selectedDriver=id;fleetTrip=null;
+          clearFleetRoute();selectedDriver=id;
           const fix=data.livePositions?.[id];
           fleetMapView(fix?'focus':'fit',fix);updateFleetPanels();
         }
       }break;
-      case 'clear-route':if(inOffice()){selectedDriver='';fleetTrip=null;fleetMapView('fit');updateFleetPanels();root.querySelector('#fleet-map')?.focus({preventScroll:true})}break;
+      case 'clear-route':if(inOffice()){clearFleetRoute();updateFleetPanels();root.querySelector('#fleet-map')?.focus({preventScroll:true})}break;
       case 'map-focus':if(inOffice()){
         fleetMapView('focus',fleetPoints().find(point=>point.key===id));redrawFleet();
         root.querySelector('#fleet-map')?.scrollIntoView({block:'nearest'});
@@ -1614,6 +1777,10 @@ document.addEventListener('submit',async event=>{
 });
 root.addEventListener('input',event=>{
   const {id,value}=event.target;
+  if(id==='journey-slider'&&fleetTrip?.points.length){
+    stopPlayback();playbackTime=Math.min(fleetTrip.points.at(-1).at,fleetTrip.points[0].at+Number(value)*1000);
+    syncPlayback();redrawFleet();return;
+  }
   if(!['office-jobs-search','mileage-search','search'].includes(id))return;
   query=value;
   if(id==='office-jobs-search')updateList('#office-job-rows',officeJobRows());
@@ -1621,13 +1788,14 @@ root.addEventListener('input',event=>{
   if(id==='search')updateList('#search-results',vehicleRows());
 });
 root.addEventListener('change',event=>{
+  if(event.target.id==='journey-rate'){playbackRate=Number(event.target.value);syncPlayback();return}
   if(event.target.id==='job-status'){
     jobsFilter=event.target.value;updateList('#office-job-rows',officeJobRows());return;
   }
   if(event.target.id==='fleet-route'){
     const job=jobById(event.target.value);
     if(job)trackJob(job);
-    else{fleetTrip=null;selectedDriver='';fleetMapView('fit')}
+    else clearFleetRoute();
     updateFleetPanels();return;
   }
   if(event.target.id==='inbox-filter'){inboxFilter=event.target.value;render();root.querySelector('#inbox-filter')?.focus()}
@@ -1643,9 +1811,13 @@ root.addEventListener('change',event=>{
   }
 });
 for(const type of ['pointerdown','keydown','wheel'])document.addEventListener(type,()=>touch(),{passive:true});
+document.addEventListener('click',armNavigationGuard,{capture:true});
+document.addEventListener('keydown',armNavigationGuard,{capture:true});
+window.addEventListener('popstate',event=>restoreNavigation(event.state));
+modal.addEventListener?.('cancel',event=>{event.preventDefault();closeModal()});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
-    if(liveTimer!==null)interruptedTracking=true;
+    if(sharingLocation())interruptedTracking=true;
   }else if(data){touch(true);refresh(true);publishLiveFix()}
 });
 window.addEventListener('focus',()=>{if(data){touch();updatePermissionView();refresh()}});
@@ -1671,7 +1843,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
 });
 window.addEventListener('pagehide',()=>{
   if(data)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'presence',tab,closed:true})}).catch(()=>{});
-  if(liveTimer!==null&&data&&!globalThis.relayPreview)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'live-stop',tab})}).catch(()=>{});
+  if(sharingLocation()&&data&&!globalThis.relayPreview)fetch('/api/action',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'live-stop',tab})}).catch(()=>{});
   stopLiveTracking();
   stopGPS();
 });

@@ -59,8 +59,10 @@ function gpsDistance(state,job){
   const reassigned=trip&&((job.assignments||[]).some(item=>item.at>=trip.startedAt&&item.driver!==completion.driver)||
     trip.points.some(point=>point.driverId&&point.driverId!==completion.driver));
   const uncertain=(state.workFlags||[]).some(flag=>flag.jobId===job.id&&/mileage record incomplete|without a route record|collected recorded while clocked off|location sharing unavailable/i.test(flag.kind));
-  const usable=completion.at&&trip?.points.length>=2&&!trip.gaps&&!reassigned&&!uncertain&&Number.isFinite(trip.metres)&&trip.metres>0;
-  return {...completion,miles:usable?trip.metres/metresPerMile:null,source:usable?'Recorded GPS':'Mileage needs review'};
+  const aligned=trip?.roadMatch?.complete&&trip.roadMatch.pointCount===trip.points.length;
+  const metres=aligned?trip.roadMatch.metres:trip?.captureVersion===2?null:trip?.metres;
+  const usable=completion.at&&trip?.points.length>=2&&!trip.gaps&&!trip.coverageIncomplete&&!reassigned&&!uncertain&&Number.isFinite(metres)&&metres>0;
+  return {...completion,miles:usable?metres/metresPerMile:null,source:usable?(aligned?'Road-matched estimate':'Recorded GPS'):'Mileage needs review'};
 }
 function distanceRecord(state,job){
   const recorded=currentMileage(state,job),completedAt=jobCompletion(job).at;
@@ -72,8 +74,9 @@ export function jobMileageView(state,actor,id){
   const job=allowedJob(state,actor,id),recorded=currentMileage(state,job),completion=jobCompletion(job);
   const completed=job.step===4,trip=job.trip;
   const gpsMiles=trip?.points?.length>=2&&Number.isFinite(trip.metres)?trip.metres/metresPerMile:null;
+  const roadMiles=Number.isFinite(trip?.roadMatch?.metres)?trip.roadMatch.metres/metresPerMile:null;
   const completedDay=completed?(completion.at?payDay(completion.at):recorded?.completedDay??null):null;
-  return {completed,completedDay,driver:recorded?.driver||completion.driver,gpsMiles,
+  return {completed,completedDay,driver:recorded?.driver||completion.driver,gpsMiles,roadMiles,roadComplete:trip?.roadMatch?.complete||false,
     gpsUsable:completed&&gpsDistance(state,job).miles!==null,recorded:recorded||null,revision:mileageRevision(state,job),
     eligibleDrivers:actor.role==='owner'&&completed?[...possibleDrivers(job)]:[],history:mileageHistory(state,job)};
 }

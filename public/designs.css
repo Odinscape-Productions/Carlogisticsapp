@@ -46,6 +46,21 @@
 .fleet-legend .legend-live::before { background:#0c7557 }
 .fleet-legend .legend-route::before { background:#1a60c7;border-radius:2px;height:4px }
 .fleet-legend .legend-incident::before { background:#b42434 }
+.map-stage { position:relative }
+.map-zoom,.map-pan { position:absolute;display:grid;gap:4px;z-index:1 }
+.map-zoom { inset:10px 10px auto auto }
+.map-pan { inset:auto auto 10px 10px;grid-template-columns:repeat(3,42px);grid-template-areas:'. north .' 'west south east' }
+.map-north { grid-area:north }
+.map-south { grid-area:south }
+.map-west { grid-area:west }
+.map-east { grid-area:east }
+.map-control { display:grid;place-items:center;width:42px;height:42px;padding:0;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 6px #16292830;font-size:1.22rem;font-weight:650 }
+.map-control:hover { background:#edf5f0 }
+.journey-controls { display:grid;gap:8px;padding:12px 15px;border-top:1px solid var(--line) }
+.journey-controls label { font-size:.83rem;font-weight:680 }
+.journey-controls select { min-height:36px;padding:4px 6px }
+.journey-controls input[type="range"] { display:block;width:100%;margin:5px 0 0;accent-color:var(--blue) }
+#journey-status { color:var(--muted);font-size:.84rem;font-variant-numeric:tabular-nums }
 .driver-dispatch { max-width:780px;margin-inline:auto }
 .driver-page-title { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px }
 .driver-jobs { display:grid;gap:12px }

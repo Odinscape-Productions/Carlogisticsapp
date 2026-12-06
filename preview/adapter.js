@@ -5,23 +5,40 @@
   const liveSites=new Map();
   let actorId='';
   const scenarioAt=Date.now();
-  const routeStart=scenarioAt-86400000-2400000;
-  const sampleAt=Date.now()-120000;
-  const sampleRoad=[{lat:53.52,lon:-1.133},{lat:53.545,lon:-1.228},{lat:53.593,lon:-1.233},{lat:53.679,lon:-1.301}];
-  function sampleTrip(route,at,interval){
-    const points=route.map((point,index)=>({...point,segment:0,accuracy:15,at:at+index*interval}));
-    return {startedAt:at,points,gaps:0,segment:0,metres:points.slice(1).reduce((sum,point,index)=>sum+distance(points[index],point),0)};
+  const sampleAt=scenarioAt-120000;
+  function sampleTrip(id,end){
+    const example=sampleRoutes[id];
+    const shape=example.coordinates.map(([lon,lat])=>({lat,lon,segment:0}));
+    const lengths=shape.slice(1).map((point,index)=>distance(shape[index],point));
+    const total=lengths.reduce((sum,metres)=>sum+metres,0);
+    const startedAt=end-example.seconds*1000;
+    const speedMps=example.metres/example.seconds;
+    let travelled=0;
+    const points=[{...shape[0],at:startedAt,accuracy:12,speedMps}];
+    for(let i=0;i<lengths.length;i++){
+      const from=shape[i],to=shape[i+1],metres=lengths[i],count=Math.max(1,Math.ceil(metres/60));
+      for(let j=1;j<=count;j++){
+        const fraction=j/count;
+        points.push({lat:from.lat+(to.lat-from.lat)*fraction,lon:from.lon+(to.lon-from.lon)*fraction,
+          at:startedAt+Math.round((travelled+metres*fraction)/total*example.seconds*1000),accuracy:12,speedMps,segment:0});
+      }
+      travelled+=metres;
+    }
+    return {startedAt,points,gaps:0,segment:0,metres:total,captureVersion:2,sample:true,
+      roadMatch:{shape,metres:example.metres,complete:true,pointCount:points.length,matchedLegs:points.length-1,at:end}};
   }
   function addSampleRoute(job){
-    if(job.id!=='RL-1044'||job.plate!=='TRN-294'||job.step!==4||job.trip)return;
-    const trip=sampleTrip([{lat:53.683,lon:-1.499},{lat:53.706,lon:-1.491},{lat:53.738,lon:-1.487},{lat:53.744,lon:-1.482}],routeStart,800000);
-    job.trip={...trip,endedAt:trip.points.at(-1).at};
+    if(job.id!=='RL-1044'||job.plate!=='TRN-294'||job.step!==4||
+      (job.trip?.sample||job.trip?.points.some(point=>point.driverId)))return;
+    const endedAt=job.completion?.at||scenarioAt-86400000;
+    job.trip={...sampleTrip(job.id,endedAt),endedAt};
   }
+  const activeSample=sampleTrip('RL-1042',sampleAt);
   function mapWorkspace(workspace){
-    const livePositions={jamie:{...sampleRoad.at(-1),accuracy:25,at:sampleAt,sharing:false},
+    const livePositions={jamie:{...activeSample.points.at(-1),sharing:false},
       taylor:{lat:53.383,lon:-1.466,accuracy:30,at:sampleAt,sharing:false},...workspace.livePositions};
     const jobs=workspace.jobs.map(job=>job.id==='RL-1042'&&job.plate==='TRN-742'&&job.driver==='jamie'&&job.step===3&&!job.trip?
-      {...job,trip:sampleTrip(sampleRoad,sampleAt-24*60000,8*60000)}:job);
+      {...job,trip:activeSample}:job);
     return {...workspace,jobs,livePositions};
   }
   function fixture(){
@@ -131,7 +148,7 @@
     }
     if(/^\/api\/route\/RL-\d+$/.test(path)){
       const job=allowedJob(mapWorkspace(workspace),current,path.split('/').at(-1));
-      return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
+      return routeEvidence(job);
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(['job','step','escalate-review','review-work-flag','review-question','review-decision'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
