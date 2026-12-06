@@ -4,12 +4,23 @@
   const liveSites=new Map();
   let actorId='';
   const routeStart=Date.now()-2*3600000;
+  const sampleAt=Date.now()-120000;
+  const sampleRoad=[{lat:53.52,lon:-1.133},{lat:53.545,lon:-1.228},{lat:53.593,lon:-1.233},{lat:53.679,lon:-1.301}];
+  function sampleTrip(route,at,interval){
+    const points=route.map((point,index)=>({...point,segment:0,accuracy:15,at:at+index*interval}));
+    return {startedAt:at,points,gaps:0,segment:0,metres:points.slice(1).reduce((sum,point,index)=>sum+distance(points[index],point),0)};
+  }
   function addSampleRoute(job){
     if(job.id!=='RL-1044'||job.plate!=='DEMO 044'||job.step!==4||job.trip)return;
-    const route=[{lat:53.683,lon:-1.499},{lat:53.799,lon:-1.361},{lat:53.895,lon:-1.209},{lat:53.959,lon:-1.082}]
-      .map((point,index)=>({...point,segment:0,accuracy:15,at:routeStart+index*700000}));
-    job.trip={startedAt:routeStart,endedAt:route.at(-1).at,points:route,gaps:0,segment:0,
-      metres:route.slice(1).reduce((sum,point,index)=>sum+distance(route[index],point),0)};
+    const trip=sampleTrip([{lat:53.683,lon:-1.499},{lat:53.799,lon:-1.361},{lat:53.895,lon:-1.209},{lat:53.959,lon:-1.082}],routeStart,700000);
+    job.trip={...trip,endedAt:trip.points.at(-1).at};
+  }
+  function mapWorkspace(workspace){
+    const livePositions={jamie:{...sampleRoad.at(-1),accuracy:25,at:sampleAt,sharing:false},
+      taylor:{lat:53.383,lon:-1.466,accuracy:30,at:sampleAt,sharing:false},...workspace.livePositions};
+    const jobs=workspace.jobs.map(job=>job.id==='RL-1042'&&job.plate==='DEMO 042'&&job.driver==='jamie'&&job.step===3&&!job.trip?
+      {...job,trip:sampleTrip(sampleRoad,sampleAt-24*60000,8*60000)}:job);
+    return {...workspace,jobs,livePositions};
   }
   function fixture(){
     const users=[
@@ -86,8 +97,7 @@
     if(path==='/api/state'){
       if(reviewClock(workspace,Date.now()).changed)persist(workspace);
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
-      const sample={taylor:{lat:53.383,lon:-1.466,accuracy:30,at:Date.now()-120000,sharing:false}};
-      return {...viewFor({...workspace,livePositions:{...sample,...workspace.livePositions}},current,presence),previewOnly:true,pushKey:null};
+      return {...viewFor(mapWorkspace(workspace),current,presence),previewOnly:true,pushKey:null};
     }
     if(path==='/api/activity'){
       requireThat(current.role==='owner','Owner access required.',403);
@@ -123,7 +133,7 @@
       return jobMileageView(workspace,current,url.searchParams.get('job'));
     }
     if(/^\/api\/route\/RL-\d+$/.test(path)){
-      const job=allowedJob(workspace,current,path.split('/').at(-1));
+      const job=allowedJob(mapWorkspace(workspace),current,path.split('/').at(-1));
       return {points:(job.trip?.points||[]).map(({lat,lon,accuracy,at,segment})=>({lat,lon,accuracy,at,segment}))};
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
