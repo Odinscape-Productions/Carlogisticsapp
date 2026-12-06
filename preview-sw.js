@@ -1,4 +1,4 @@
-const previewCache='relay-pages-preview-fleet';
+const previewCache='relay-pages-preview-dispatch-v5';
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(previewCache);
@@ -7,10 +7,13 @@ self.addEventListener('install',event=>{
   })());
 });
 self.addEventListener('activate',event=>{
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async()=>{
+    await caches.delete('relay-pages-preview-fleet');
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch',event=>{
-  if(event.request.mode!=='navigate')return;
+  if(event.request.mode!=='navigate'||new URL(event.request.url).pathname!==new URL(self.registration.scope).pathname)return;
   event.respondWith(fetch(event.request).catch(async()=>{
     const cache=await caches.open(previewCache);
     return await cache.match(new URL('./',self.registration.scope))||Response.error();
