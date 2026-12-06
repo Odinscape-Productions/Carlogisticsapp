@@ -11,10 +11,12 @@ import { activityAccount, activityBatch, activityDay, activityFilters, activityP
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 import { applyPayAction, jobMileageView, payResponse } from './pay.js';
 import { staffReport } from './staff-report.js';
+import { walkthroughJobs } from './walkthrough.js';
+import { bookingList, bookingStaffAction, submitBooking, trackBooking } from './booking.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
-const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png'].map(file=>['/'+file,file])]);
-const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png'};
+const assets=new Map([['/','index.html'],['/book','book.html'],['/book/','book.html'],...['app.js','booking.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png','relay-road.webp'].map(file=>['/'+file,file])]);
+const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp'};
 const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
 const jsonLimit=photoLimit*4/3+4096;
@@ -41,11 +43,7 @@ function initialData(options){
     {id:'jamie',name:'Jamie Cole',role:'driver',login:'driver',active:true,passwordHash:demoHash},
     {id:'taylor',name:'Taylor Reed',role:'driver',login:'taylor',active:true,passwordHash:demoHash}
   );
-  state.jobs=[
-    {id:'RL-1042',car:'BMW 320d Touring',plate:'DEMO 042',driver:'jamie',from:'Doncaster',to:'Leeds',pick:'09:15',due:'13:30',step:3,location:'Pontefract',client:'Crownline Motor Group',clientContact:'Fleet desk'},
-    {id:'RL-1043',car:'Volkswagen Golf GTI',plate:'DEMO 043',driver:'taylor',from:'Sheffield',to:'York',pick:'10:45',due:'14:15',step:1,location:'Sheffield',client:'Northbank Motors',clientContact:'Service desk',issue:'Collection contact has asked for a callback.'},
-    {id:'RL-1045',car:'Ford Focus ST',plate:'DEMO 045',driver:'jamie',from:'Barnsley',to:'Doncaster',pick:'14:00',due:'16:00',step:0,location:'',client:'Riverside Cars',clientContact:'Site manager'}
-  ].map(job=>({photos:[],collectionAddress:'Unit 4, Sample Trade Park\n'+job.from+'\n'+({Doncaster:'DN2 4AA',Sheffield:'S9 1AA',Barnsley:'S70 2AA',Wakefield:'WF1 1AA'}[job.from]),deliveryAddress:'Unit 8, Example Motor Centre\n'+job.to+'\n'+({Leeds:'LS9 0AA',York:'YO26 4AA',Doncaster:'DN4 5AA'}[job.to]),collectionContact:'Collection reception',deliveryContact:'Handover desk',notes:'Ask for the keys and confirm the vehicle registration.',...job}));
+  state.jobs=walkthroughJobs(Date.now());
   state.threads['RL-1043']={owner:'',status:'open',messages:[{id:state.nextMessage++,name:'Taylor Reed',side:'driver',text:'I’m parked at collection. Could someone follow up with the contact?',at:Date.now()}]};
   return state;
 }
@@ -250,12 +248,27 @@ export function makeRelay(options){
       if(req.method==='GET'&&assets.has(route)){
         const file=assets.get(route);
         res.writeHead(200,{'Content-Type':assetTypes[extname(file)]});
-        res.end(readFileSync(join(assetsDir,file)));return;
+        res.end(file==='relay-road.webp'?Buffer.from(readFileSync(join(assetsDir,file+'.base64'),'utf8'),'base64'):readFileSync(join(assetsDir,file)));return;
       }
       if(req.method==='GET'&&route==='/health'){response(res,200,{ok:true});return}
       const token=digest(cookieToken(req));
       if(req.method==='POST')
         requireThat(req.headers.origin===origin||(options.development&&req.headers.origin==='http://'+req.headers.host),'Request origin could not be verified.',403);
+      if(req.method==='POST'&&route==='/api/booking-request'){
+        const input=await readBody(req);
+        requireThat(input&&typeof input==='object'&&!Array.isArray(input),'Invalid request.');
+        requireThat(['create','status','accept'].includes(input.action),'Unknown booking action.',404);
+        if(input.action==='status'){response(res,200,trackBooking(state(),input));return}
+        if(input.action==='create'){
+          const key='booking:'+(req.socket.remoteAddress||'local'),now=Date.now();
+          for(const [id,item] of attempts)if(item.until<now)attempts.delete(id);
+          const count=attempts.get(key)??{count:0,until:now+10*60_000};
+          requireThat(count.count<80,'Too many requests. Please try again in a few minutes.',429);
+          count.count++;attempts.set(key,count);
+          response(res,201,update(workspace=>submitBooking(workspace,input,randomUUID,now)));return;
+        }
+        response(res,200,update(workspace=>trackBooking(workspace,input)));return;
+      }
       if(req.method==='POST'&&route==='/api/login'){
         const input=await readBody(req);
         const login=text(input?.login,60).toLowerCase(),password=text(input?.password,200);
@@ -294,7 +307,7 @@ export function makeRelay(options){
       if(req.method==='GET'&&route==='/api/state'){
         const workspace=state(),actor=actorFor(workspace,token);
         if(actor.role==='owner')workspace.audit=recentActivity.all().map(activityRow);
-        response(res,200,{...viewFor(workspace,actor,presence()),pushKey:secure?keys.publicKey:null});return;
+        response(res,200,{...viewFor(workspace,actor,presence()),bookings:bookingList(workspace,actor),pushKey:secure?keys.publicKey:null});return;
       }
       if(req.method==='GET'&&route==='/api/activity'){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -360,6 +373,10 @@ export function makeRelay(options){
           const actor=actorFor(workspace,token);
           if(input.action==='staff'){staff(workspace,actor,input);return []}
           if(typeof input.action==='string'&&input.action.startsWith('pay-')){applyPayAction(workspace,actor,input,Date.now());return []}
+          if(input.action==='booking-quote'||(input.action==='job'&&input.booking)){
+            const notice=bookingStaffAction(workspace,actor,input,Date.now());
+            return notice?[notice]:[];
+          }
           if(input.action==='photo'){
             const job=allowedJob(workspace,actor,input.id);
             requireThat(!office(actor),'Only the assigned driver can attach photos.',403);
