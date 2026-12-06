@@ -7,7 +7,7 @@ The [staff walkthrough](https://odinscape-productions.github.io/Carlogisticsapp/
 ## Staff workflows
 
 - Open **Jobs** to create and assign a vehicle move, check collection and delivery details, or download handover evidence.
-- Open **Payments → Job mileage** to enter or correct delivery miles. The owner can manage rates, verified hours and pay estimates under **Payments → Pay estimates**.
+- Open **Payments → Job mileage** to enter or correct delivery miles. In **Pay estimates**, drivers are measured by delivery mileage. The owner can review their attendance under **Driver shift records**.
 - Open **Live map** and choose a driver or recorded route. Use **Play journey** and the timeline to review recorded fixes, device speed and gaps. Continuous tracking while Google Maps covers Relay or the phone is locked requires a native Android integration.
 - Drivers open **Jobs** for their next vehicle and use Google Maps to navigate to the collection or drop-off. **Record handover** captures condition, odometer, a named acknowledgement and photos.
 
@@ -81,7 +81,7 @@ Use **View history** in **Reviews** to see previous and new issue states, who ma
 ### Pay estimates
 
 - The owner chooses a staff member in **Payments** and sets an effective-dated rate. Office rates are hourly. Driver rates pay one base amount per completed delivery up to the included mileage, plus the per-mile rate on the excess. Rate changes reprice estimates from their effective date until the next rate. Earlier entries remain in the rate history.
-- Closed shifts and verified time are summarised by UK date. Open shifts are listed without a total. The owner can record missing verified time. Office and owner accounts can confirm mileage where the route is missing, incomplete or reassigned. Staff can see their own estimates.
+- Driver pay shows recorded delivery miles, completed deliveries and estimated pay before tax. Shift time is kept for attendance and operational review. Closed shifts and verified time are grouped by UK date in shift records. Office and owner accounts can confirm mileage where the route is missing, incomplete or reassigned.
 - Missed clock-ins remain review exceptions. The owner can record and withdraw proposed adjustments with a reason, and a reference to the authority for any proposed deduction. These are listed separately from gross estimates. Relay produces records for review before payroll or accounts processing.
 
 ## Pilot scope

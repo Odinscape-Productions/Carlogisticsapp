@@ -696,38 +696,42 @@ function payPage(){
   const tabs=inOffice()?'<div class="inbox-sections actions" role="group" aria-label="Payment sections">'+
     [['estimates',owner()?'Pay estimates':'My pay'],['mileage','Job mileage']].map(([key,label])=>
       '<button type="button" class="soft" data-action="payment-section" data-id="'+key+'" aria-pressed="'+(paySection===key)+'">'+label+'</button>').join('')+'</div>':'';
-  const header=intro(inOffice()?'Payments':'Pay and hours',owner()?'Manage rates, pay estimates and delivery mileage.':inOffice()?'Record delivery miles and review your own pay.':'Your recorded hours and estimated earnings before tax.');
+  const header=intro(inOffice()?'Payments':'My pay',owner()?'Manage rates, pay estimates and delivery mileage.':inOffice()?'Record delivery miles and review your own pay.':'See your delivery miles and estimated earnings before tax.');
   if(inOffice()&&paySection==='mileage')return header+tabs+mileagePanel();
-  const member=payPerson(),today=jobDate();
+  const member=payPerson(),today=jobDate(),driver=member.role==='driver';
   payFrom||=today.slice(0,7)+'-01';payTo||=today;
   const staff=owner()?'<label>Staff member<select id="pay-staff">'+data.people.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(person=>'<option value="'+esc(person.id)+'" '+(person.id===member.id?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>':'';
   const filter='<div class="panelbody"><div id="pay-filters" class="form pay-filters">'+staff+field('From','payFrom',payFrom,'id="pay-from" type="date"')+field('To','payTo',payTo,'id="pay-to" type="date"')+button('Refresh','pay-refresh')+'</div></div>';
   return header+tabs+
-    panel('Pay period',owner()?'<div class="actions">'+button('Set rate','pay-rate',member.id,'primary')+button('Record verified hours','pay-time',member.id)+button('Record proposed adjustment','pay-adjustment',member.id)+'</div>':'',filter)+
+    panel('Pay period',owner()?'<div class="actions">'+button(driver?'Set mileage rate':'Set rate','pay-rate',member.id,'primary')+
+      (driver?'':button('Record verified hours','pay-time',member.id))+button('Record proposed adjustment','pay-adjustment',member.id)+'</div>':'',filter)+
     '<div id="pay-results" class="pay-results">'+payResults()+'</div>';
 }
 function payResults(){
   if(!payRecords)return '<p class="empty" role="status">Loading pay records…</p>';
   if(payRecords.error)return '<p class="activity-error" role="alert">'+esc(payRecords.error)+'</p>';
-  const {rates,days,shifts,hourly,deliveries,adjustments,exceptions,withdrawnTime,pending,grossPence,recordedMs}=payRecords;
-  const deliveryPay=!inOffice()||payRecords.staff.role==='driver'||deliveries.length>0;
-  const hourlyPay=!inOffice()||payRecords.staff.role!=='driver'||hourly.length>0;
-  const summary=[[priced(grossPence),'Priced work before tax'],[hoursWorked(recordedMs),'Closed recorded and verified hours'],[deliveries.length,'Completed delivery records'],[pending,'Pay lines needing review']];
-  return '<div class="stats">'+summary.map(([value,label])=>'<div class="card"><div class="metric">'+esc(value)+'</div><small>'+esc(label)+'</small></div>').join('')+'</div>'+
-    (deliveryPay?payTable('Delivery pay',['Job and date','Miles and evidence','Rate','Amount'],deliveries.map(line=>[
-      '<strong>'+esc(line.id+' · '+line.car)+'</strong><small>'+esc(line.day||'Completion date needed')+'</small>',
-      '<strong>'+esc(line.miles==null?'Mileage needs review':line.miles.toFixed(2)+' mi')+'</strong><small>'+esc(line.source+(line.extraMiles==null?'':' · '+line.extraMiles.toFixed(2)+' extra mi'))+'</small>'+(line.reason?'<small>'+esc(line.reason)+'</small>':'')+
-        (owner()?button('Edit mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.'):'')+
-    payTable('Daily hours',['Date','Total','Of which verified'],days.map(day=>[esc(day.day),esc(hoursWorked(day.duration)),esc(hoursWorked(day.verified))]),'No closed hours in this period.')+
+  const {rates,days,shifts,hourly,deliveries,adjustments,exceptions,withdrawnTime,pending,grossPence,recordedMs,deliveryMiles}=payRecords;
+  const driver=payRecords.staff.role==='driver';
+  const summary=driver?[[deliveryMiles.toFixed(2)+' mi','Recorded delivery miles'],[priced(grossPence),'Estimated delivery pay before tax'],[deliveries.length,'Completed deliveries'],[pending,'Deliveries needing pay review']]:
+    [[priced(grossPence),'Priced work before tax'],[hoursWorked(recordedMs),'Closed recorded and verified hours'],[deliveries.length,'Completed delivery records'],[pending,'Pay lines needing review']];
+  const shiftRecords=payTable('Daily hours',['Date','Total','Of which verified'],days.map(day=>[esc(day.day),esc(hoursWorked(day.duration)),esc(hoursWorked(day.verified))]),'No closed hours in this period.')+
     payTable('Shift records',['Record','Clocked on','Clocked off','Hours in period'],shifts.map(shift=>[
       esc(shift.id)+(shift.reason?'<small>'+esc('Verified by '+shift.by+' · '+shift.reason)+'</small>'+(owner()?button('Withdraw','pay-withdraw-time',shift.id,'link'):''):''),
       esc(date.format(shift.inAt)),shift.outAt?esc(date.format(shift.outAt)):pill('Open','amber'),shift.outAt?esc(hoursWorked(shift.recordedMs)):'—']), 'No shifts in this period.')+
-    (withdrawnTime.length?payTable('Withdrawn time entries',['Record','Dates','Reason'],withdrawnTime.map(shift=>[esc(shift.id),esc(date.format(shift.inAt)+' → '+date.format(shift.outAt)),esc(shift.withdrawal.reason)]),''):'')+
-    (hourlyPay?payTable('Hourly pay',['Date','Shift','Hours','Rate','Amount'],hourly.map(line=>[esc(line.day),esc(line.shiftId),esc(hoursWorked(line.duration)),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No hourly pay lines in this period.'):'')+
+    (withdrawnTime.length?payTable('Withdrawn time entries',['Record','Dates','Reason'],withdrawnTime.map(shift=>[esc(shift.id),esc(date.format(shift.inAt)+' → '+date.format(shift.outAt)),esc(shift.withdrawal.reason)]),''):'');
+  const relevantRates=driver?rates.filter(rate=>rate.kind==='mileage'):rates;
+  return '<div class="stats">'+summary.map(([value,label])=>'<div class="card"><div class="metric">'+esc(value)+'</div><small>'+esc(label)+'</small></div>').join('')+'</div>'+
+    (driver||deliveries.length?payTable('Delivery pay',['Job and date','Miles and evidence','Rate','Amount'],deliveries.map(line=>[
+      '<strong>'+esc(line.id+' · '+line.car)+'</strong><small>'+esc(line.day||'Completion date needed')+'</small>',
+      '<strong>'+esc(line.miles==null?'Mileage needs review':line.miles.toFixed(2)+' mi')+'</strong><small>'+esc(line.source+(line.extraMiles==null?'':' · '+line.extraMiles.toFixed(2)+' extra mi'))+'</small>'+(line.reason?'<small>'+esc(line.reason)+'</small>':'')+
+        (owner()?button('Edit mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.'):'')+
+    (driver?'':shiftRecords+payTable('Hourly pay',['Date','Shift','Hours','Rate','Amount'],hourly.map(line=>[esc(line.day),esc(line.shiftId),esc(hoursWorked(line.duration)),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No hourly pay lines in this period.'))+
     payTable('Proposed adjustments',['Date','Amount','Reason and authority','Status'],adjustments.map(item=>[esc(item.day),esc(priced(item.pence)),esc(item.reason)+(item.basis?'<small>'+esc(item.basis)+'</small>':'')+(item.flag?'<small>'+esc(item.flag)+'</small>':'')+'<small>'+esc('Recorded by '+item.by)+'</small>',
       item.withdrawal?pill('Withdrawn')+'<small>'+esc(item.withdrawal.reason)+'</small>':pill('Separate from gross','amber')+(owner()?button('Withdraw','pay-withdraw-adjustment',item.id,'link'):'')]),'No proposed adjustments in this period.')+
     payTable('Work record exceptions',['Date','Exception','Review'],exceptions.map(flag=>[esc(date.format(flag.at)),esc(flag.kind)+(flag.jobId?'<small>'+esc(flag.jobId)+'</small>':''),flag.review?esc(flag.review.note):pill('Needs review','amber')]),'No work record exceptions in this period.')+
-    payTable('Rate history',['Effective date','Rate','Recorded by'],rates.slice().reverse().map(rate=>[esc(rate.from),esc(describeRate(rate)),esc(rate.by)+(rate.at?'<small>'+esc(date.format(rate.at))+'</small>':'')]),'No rates configured for this staff member.');
+    payTable(driver?'Mileage rate history':'Rate history',['Effective date','Rate','Recorded by'],relevantRates.slice().reverse().map(rate=>[esc(rate.from),esc(describeRate(rate)),esc(rate.by)+(rate.at?'<small>'+esc(date.format(rate.at))+'</small>':'')]),'No rates configured for this staff member.')+
+    (driver?'<details class="panel optional-fields"><summary>Driver shift records</summary><p class="muted">For attendance and job review. Delivery miles determine pay.</p>'+
+      (owner()?button('Record verified shift','pay-time',payRecords.staff.id):'')+shiftRecords+'</details>':'');
 }
 async function loadPay(){
   if(page!=='pay'||!data||paySection==='mileage')return;
@@ -753,12 +757,13 @@ function payForm(kind,id){
     const rate=payRecords?.rates?.filter(item=>item.kind===(member.role==='driver'?'mileage':'hourly')).at(-1);
     const value=pence=>pence==null?'':(pence/100).toFixed(2);
     const fields=member.role==='driver'?field('Miles included in base amount','firstMiles',rate?.firstMiles??'',money)+field('Base amount per completed delivery (£)','base',value(rate?.basePence),money)+field('Amount per additional mile (£)','extra',value(rate?.extraPence),money):field('Hourly rate (£)','hourly',value(rate?.hourlyPence),money);
-    show(kind,id,'Set rate · '+member.name,form(kind,staff+field('Effective date','from',today,'required type="date"')+fields+
+    show(kind,id,(member.role==='driver'?'Set mileage rate':'Set rate')+' · '+member.name,form(kind,staff+field('Effective date','from',today,'required type="date"')+fields+
       '<p class="muted">The effective date controls which dates are repriced. Previous entries remain in rate history.</p>','Save rate'));
   }else if(kind==='pay-time'){
-    show(kind,id,'Record verified hours · '+member.name,form(kind,staff+field('Work date','day',today,'required type="date"')+
+    const driver=member.role==='driver';
+    show(kind,id,(driver?'Record verified shift':'Record verified hours')+' · '+member.name,form(kind,staff+field('Work date','day',today,'required type="date"')+
       '<div class="two">'+field('Clocked on','start','','required type="time"')+field('Clocked off','end','','required type="time"')+'</div>'+check('Clock-off was the following day','overnight',false)+
-      area('Reason and evidence','reason','',500,true),'Save verified hours'));
+      area('Reason and evidence','reason','',500,true),driver?'Save shift record':'Save verified hours'));
   }else if(kind==='pay-adjustment'){
     const flags=(payRecords?.exceptions||[]).map(flag=>'<option value="'+esc(flag.id)+'">'+esc(flag.kind+(flag.jobId?' · '+flag.jobId:''))+'</option>').join('');
     show(kind,id,'Proposed adjustment · '+member.name,form(kind,staff+field('Date','day',today,'required type="date"')+

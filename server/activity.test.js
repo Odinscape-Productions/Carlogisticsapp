@@ -126,6 +126,9 @@ test('owners can filter, hide and export a staff history across a restart',async
   const html=await report.text();
   assert.match(html,/<blockquote>Driver test update<\/blockquote>/);
   assert.match(html,/<blockquote>Office reply with &lt;b&gt;literal text&lt;\/b&gt;\.<\/blockquote>/);
+  assert.ok(html.indexOf('Recorded delivery miles')<html.indexOf('Estimated delivery pay before tax'));
+  assert.ok(html.indexOf('<h2>Delivery pay estimate</h2>')<html.indexOf('<h2>Shift records</h2>'));
+  assert.doesNotMatch(html,/<h3>Hourly lines<\/h3>/);
   assert.match(html,/<h3>Daily summary<\/h3>/);
   assert.match(html,/data:image\/png;base64,/);
   assert.doesNotMatch(html,/test-driver-password|test-owner-password|passwordHash|relay_session/);

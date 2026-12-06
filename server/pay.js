@@ -103,7 +103,9 @@ function recordJobMileage(state,actor,input,now){
 export function payView(state,member,range={},now=Date.now()){
   const {from,to}=range;
   const matches=day=>(!from||day>=from)&&(!to||day<=to);
+  const driver=member.role==='driver';
   const rates=state.payRates?.[member.id]||[];
+  const deliveryRates=driver?rates.filter(rate=>rate.kind==='mileage'):rates;
   const rawShifts=[...(state.shifts||[]),...(state.payTime||[])].filter(shift=>shift.user===member.id&&!shift.withdrawal);
   const lower=from?payMidnight(from):-Infinity,upper=to?payMidnight(nextPayDay(to)):Infinity;
   const shifts=[],daily=new Map(),hourly=[];
@@ -120,8 +122,10 @@ export function payView(state,member,range={},now=Date.now()){
       total.duration+=duration;
       if(shift.reason)total.verified+=duration;
       daily.set(day,total);
-      const rate=rateFor(rates,day);
-      if(rate?.kind==='hourly'||(!rate&&member.role!=='driver'))hourly.push({day,shiftId:shift.id,duration,rate:rate||null,pence:rate?Math.round(duration*rate.hourlyPence/3_600_000):null});
+      if(!driver){
+        const rate=rateFor(rates,day);
+        if(!rate||rate.kind==='hourly')hourly.push({day,shiftId:shift.id,duration,rate,pence:rate?Math.round(duration*rate.hourlyPence/3_600_000):null});
+      }
       cursor=sliceEnd;
     }
   }
@@ -130,7 +134,7 @@ export function payView(state,member,range={},now=Date.now()){
     if(distance.driver!==member.id)return [];
     const day=distance.at?payDay(distance.at):'';
     if(day&&!matches(day))return [];
-    const rate=day?rateFor(rates,day):null;
+    const rate=day?rateFor(deliveryRates,day):null;
     const extraMiles=distance.miles===null||rate?.kind!=='mileage'?null:Math.max(0,distance.miles-rate.firstMiles);
     const pence=extraMiles===null?null:rate.basePence+Math.round(extraMiles*rate.extraPence);
     return [{id:job.id,car:job.car,day,miles:distance.miles,source:distance.source,reason:distance.reason,
@@ -139,8 +143,9 @@ export function payView(state,member,range={},now=Date.now()){
   const days=[...daily.values()].sort((a,b)=>b.day.localeCompare(a.day));
   const adjustments=(state.payAdjustments||[]).filter(item=>item.staff===member.id&&matches(item.day));
   const grossPence=[...hourly,...deliveries].reduce((total,line)=>total+(line.pence??0),0);
+  const deliveryMiles=deliveries.reduce((total,line)=>total+(line.miles??0),0);
   return {staff:{id:member.id,name:member.name,role:member.role},from,to,rates,days,shifts:shifts.sort((a,b)=>b.inAt-a.inAt),hourly,
-    deliveries:deliveries.sort((a,b)=>b.day.localeCompare(a.day)),adjustments,grossPence,
+    deliveries:deliveries.sort((a,b)=>b.day.localeCompare(a.day)),adjustments,grossPence,deliveryMiles,
     withdrawnTime:(state.payTime||[]).filter(shift=>shift.user===member.id&&shift.withdrawal&&matches(payDay(shift.inAt))),
     recordedMs:days.reduce((total,day)=>total+day.duration,0),pending:[...hourly,...deliveries].filter(line=>line.pence===null).length,
     exceptions:(state.workFlags||[]).filter(flag=>flag.worker===member.id&&matches(payDay(flag.at)))};

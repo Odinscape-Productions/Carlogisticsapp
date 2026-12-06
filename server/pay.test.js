@@ -12,7 +12,10 @@ test('delivery pay charges the base once, applies the effective rate and keeps p
   const at=Date.parse('2026-12-03T12:00:00Z');
   const job={id:'RL-42',car:'Sample vehicle',driver:driver.id,step:4,completion:{driver:driver.id,at},
     trip:{startedAt:at-3600000,endedAt:at,metres:32.5*1609.344,gaps:0,points:[{driverId:driver.id},{driverId:driver.id}]}};
-  const workspace={users:[owner,office,driver,relief],jobs:[job],audit:[],workFlags:[{id:'FLAG-2',worker:driver.id,jobId:job.id,kind:'On way to collect recorded while clocked off',at}]};
+  const workspace={users:[owner,office,driver,relief],jobs:[job],audit:[],
+    shifts:[{id:'SHIFT-1',user:driver.id,inAt:at-4*3_600_000,outAt:at}],
+    payRates:{[driver.id]:[{kind:'hourly',hourlyPence:1600,from:'2026-12-02'}]},
+    workFlags:[{id:'FLAG-2',worker:driver.id,jobId:job.id,kind:'On way to collect recorded while clocked off',at}]};
   const act=(action,fields)=>applyPayAction(workspace,owner,{action,staff:driver.id,...fields},now);
   const view=member=>payView(workspace,member,{},now);
   assert.throws(()=>payResponse(workspace,office,new URLSearchParams({staff:driver.id}),now),{status:403});
@@ -21,6 +24,13 @@ test('delivery pay charges the base once, applies the effective rate and keeps p
   act('pay-rate',{from:'2026-12-01',firstMiles:'20',base:'25',extra:'1.10'});
   act('pay-rate',{from:'2026-12-04',firstMiles:'20',base:'100',extra:'2'});
   assert.equal(view(driver).deliveries[0].pence,3875);
+  assert.equal(view(driver).deliveryMiles,32.5);
+  assert.equal(view(driver).recordedMs,4*3_600_000);
+  assert.deepEqual(view(driver).hourly,[]);
+  act('pay-time',{day:'2026-12-02',start:'09:00',end:'12:00',reason:'Verified attendance.'});
+  assert.equal(view(driver).recordedMs,7*3_600_000);
+  assert.equal(view(driver).grossPence,3875);
+  assert.equal(view(driver).pending,0);
   const deduction={day:'2026-12-03',kind:'deduction',amount:'5',reason:'Pending review of the clock record.',flag:'FLAG-2'};
   assert.throws(()=>act('pay-adjustment',deduction),/contractual reference/);
   act('pay-adjustment',{...deduction,basis:'Owner-supplied reference for review'});
@@ -34,9 +44,11 @@ test('delivery pay charges the base once, applies the effective rate and keeps p
 
   job.trip.gaps=1;
   assert.equal(view(driver).deliveries[0].miles,null);
+  assert.equal(view(driver).deliveryMiles,0);
   assert.equal(view(driver).deliveries[0].pence,null);
   act('pay-mileage',{job:job.id,miles:'15.50',reason:'Verified from handover record.'});
   assert.equal(view(driver).deliveries[0].pence,2500);
+  assert.equal(view(driver).deliveryMiles,15.5);
   assert.equal(view(driver).deliveries[0].source,'Confirmed mileage');
   assert.throws(()=>act('pay-mileage',{staff:relief.id,job:job.id,miles:'10',reason:'Unrelated driver.'}),{status:404});
   job.trip.points.push({driverId:relief.id});
