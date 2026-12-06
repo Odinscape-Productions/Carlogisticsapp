@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { allowedJob, applyAction, clearCompletedWarning, logEvent, mayManage, office, officeReviewRecipients, rememberOverdueReviews, requireThat, reviewClock, reviewItems, STALE, text, viewFor } from './domain.js';
 import { activityAccount, activityBatch, activityDay, activityFilters, activityPageSize, activityTypes, identifyActivity, staffRecords } from './activity.js';
 import { acceptSubscription, newKeys, sendWebPush } from './push.js';
-import { applyPayAction, payResponse } from './pay.js';
+import { applyPayAction, jobMileageView, payResponse } from './pay.js';
 import { staffReport } from './staff-report.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
@@ -315,6 +315,10 @@ export function makeRelay(options){
       if(req.method==='GET'&&route==='/api/pay'){
         const workspace=state(),actor=actorFor(workspace,token),now=Date.now();
         response(res,200,payResponse(workspace,actor,url.searchParams,now));return;
+      }
+      if(req.method==='GET'&&route==='/api/job-mileage'){
+        const workspace=state(),actor=actorFor(workspace,token);
+        response(res,200,jobMileageView(workspace,actor,url.searchParams.get('job')));return;
       }
       if(req.method==='GET'&&/^\/api\/route\/RL-\d+$/.test(route)){
         const workspace=state(),actor=actorFor(workspace,token);
