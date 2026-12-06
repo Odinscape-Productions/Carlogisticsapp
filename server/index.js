@@ -12,10 +12,9 @@ import { acceptSubscription, newKeys, sendWebPush } from './push.js';
 import { applyPayAction, jobMileageView, payResponse } from './pay.js';
 import { staffReport } from './staff-report.js';
 import { walkthroughJobs } from './walkthrough.js';
-import { bookingList, bookingStaffAction, submitBooking, trackBooking } from './booking.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
-const assets=new Map([['/','index.html'],['/book','book.html'],['/book/','book.html'],...['app.js','booking.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png','relay-road.webp'].map(file=>['/'+file,file])]);
+const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png','relay-road.webp'].map(file=>['/'+file,file])]);
 const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp'};
 const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
@@ -254,21 +253,6 @@ export function makeRelay(options){
       const token=digest(cookieToken(req));
       if(req.method==='POST')
         requireThat(req.headers.origin===origin||(options.development&&req.headers.origin==='http://'+req.headers.host),'Request origin could not be verified.',403);
-      if(req.method==='POST'&&route==='/api/booking-request'){
-        const input=await readBody(req);
-        requireThat(input&&typeof input==='object'&&!Array.isArray(input),'Invalid request.');
-        requireThat(['create','status','accept'].includes(input.action),'Unknown booking action.',404);
-        if(input.action==='status'){response(res,200,trackBooking(state(),input));return}
-        if(input.action==='create'){
-          const key='booking:'+(req.socket.remoteAddress||'local'),now=Date.now();
-          for(const [id,item] of attempts)if(item.until<now)attempts.delete(id);
-          const count=attempts.get(key)??{count:0,until:now+10*60_000};
-          requireThat(count.count<80,'Too many requests. Please try again in a few minutes.',429);
-          count.count++;attempts.set(key,count);
-          response(res,201,update(workspace=>submitBooking(workspace,input,randomUUID,now)));return;
-        }
-        response(res,200,update(workspace=>trackBooking(workspace,input)));return;
-      }
       if(req.method==='POST'&&route==='/api/login'){
         const input=await readBody(req);
         const login=text(input?.login,60).toLowerCase(),password=text(input?.password,200);
@@ -307,7 +291,7 @@ export function makeRelay(options){
       if(req.method==='GET'&&route==='/api/state'){
         const workspace=state(),actor=actorFor(workspace,token);
         if(actor.role==='owner')workspace.audit=recentActivity.all().map(activityRow);
-        response(res,200,{...viewFor(workspace,actor,presence()),bookings:bookingList(workspace,actor),pushKey:secure?keys.publicKey:null});return;
+        response(res,200,{...viewFor(workspace,actor,presence()),pushKey:secure?keys.publicKey:null});return;
       }
       if(req.method==='GET'&&route==='/api/activity'){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -373,10 +357,6 @@ export function makeRelay(options){
           const actor=actorFor(workspace,token);
           if(input.action==='staff'){staff(workspace,actor,input);return []}
           if(typeof input.action==='string'&&input.action.startsWith('pay-')){applyPayAction(workspace,actor,input,Date.now());return []}
-          if(input.action==='booking-quote'||(input.action==='job'&&input.booking)){
-            const notice=bookingStaffAction(workspace,actor,input,Date.now());
-            return notice?[notice]:[];
-          }
           if(input.action==='photo'){
             const job=allowedJob(workspace,actor,input.id);
             requireThat(!office(actor),'Only the assigned driver can attach photos.',403);
