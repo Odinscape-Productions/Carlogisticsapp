@@ -50,6 +50,7 @@ test('owners can filter, hide and export a staff history across a restart',async
   const staffActivity='/api/activity?staff=jamie';
   const download='/api/staff-export?staff=jamie';
   const pay='/api/pay?staff=jamie';
+  const mileage='/api/job-mileage?job=RL-1042';
   assert.equal((await request(staffActivity)).status,401);
   for(const cookie of [driver,office]){
     assert.equal((await request(staffActivity,cookie)).status,403);
@@ -59,6 +60,12 @@ test('owners can filter, hide and export a staff history across a restart',async
   }
   assert.equal((await request(pay,office)).status,403);
   assert.equal((await request(pay,driver)).status,200);
+  assert.equal((await request(mileage)).status,401);
+  assert.equal((await request(mileage,driver)).status,403);
+  assert.equal((await request('/api/action',driver,{action:'pay-mileage',job:'RL-1042',miles:'33',reason:'Test.'})).status,403);
+  const entry=await (await request(mileage,office)).json();
+  await action(office,'pay-mileage',{job:'RL-1042',miles:'33.25',reason:'Recorded from handover documents.',mileageRevision:entry.revision});
+  assert.equal((await (await request(mileage,owner)).json()).recorded.miles,33.25);
   await action(owner,'pay-rate',{staff:'jamie',from:'2025-07-01',firstMiles:'20',base:'25',extra:'1.10'});
   assert.equal((await (await request(pay,owner)).json()).rates[0].basePence,2500);
   assert.equal((await request('/api/activity?from=2025-02-30',owner)).status,400);
@@ -96,6 +103,7 @@ test('owners can filter, hide and export a staff history across a restart',async
   await close();base=await open();
   snapshot=await (await request('/api/state',owner)).json();
   assert.equal(snapshot.people.find(person=>person.id==='jamie').activityHidden,true);
+  assert.equal((await (await request(mileage,office)).json()).recorded.reason,'Recorded from handover documents.');
   const included=await (await request(staffActivity+'&kind=clocked-on&hidden=1',owner)).json();
   assert.equal(included.items[0].user,'Jamie Cole');
   const exported=await request(download,owner);
@@ -109,6 +117,7 @@ test('owners can filter, hide and export a staff history across a restart',async
   assert.equal(records.shifts.length,1);
   assert.equal(records.activity.filter(item=>item.event==='Signed in').length,501);
   assert.equal(records.activity.find(item=>item.event==='Parked check-in').detail.place,'Leeds');
+  assert.equal(records.activity.find(item=>item.event==='Recorded job mileage').detail.miles,33.25);
   assert.ok(records.supportMessages.some(message=>message.text==='Driver test update'));
   assert.ok(records.supportThreads.some(thread=>thread.messages.some(message=>message.text==='Office reply with <b>literal text</b>.')));
   assert.equal(photoFiles[0].base64,png);
