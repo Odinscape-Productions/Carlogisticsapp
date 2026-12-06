@@ -2512,9 +2512,11 @@ function fleetRouteSummary(){
   const routeStatus=trip?.pointCount?mileage(trip)+(trip.endedAt?' · Completed journey':' · Journey in progress'):
     job?.step>=2?'No route points received':'Delivery route starts at collection';
   const road=fleetTrip?.road;
-  const coverage=road&&!road.complete?'<small>Partial road match. Unmatched segments are excluded from road mileage.</small>':
+  const coverage=road&&!road.complete?'<small>'+(Number.isFinite(road.metres)?
+    'Partial road match. Unmatched segments are excluded from road mileage.':'No reliable road match was found.')+'</small>':
     fleetTrip?.coverageIncomplete?'<small>GPS gaps in this journey.</small>':'';
-  const unmatched=job&&trip?.pointCount&&fleetTrip?.loaded&&!road?'<small>Showing GPS fixes. Road mileage is pending.</small>':'';
+  const unmatched=job&&trip?.pointCount&&fleetTrip?.loaded&&!road?'<small>Showing GPS fixes. '+
+    (fleetTrip.matchingAvailable?'Road matching is available after delivery.':'Road matching is unavailable in this workspace.')+'</small>':'';
   const matchButton=fleetTrip?.matchingAvailable&&trip?.endedAt&&trip.pointCount>=2&&!road?.complete?
     button('Match recorded route','match-road',job.id):'';
   return '<div class="map-selection"><div><strong>'+esc(job?job.car+' · '+job.id:driver.name)+'</strong><small>'+esc((job?name(job.driver)+' · ':'')+liveDescription(fix))+'</small>'+
@@ -3261,7 +3263,7 @@ function syncPlayback(){
   controls.querySelector('[data-action="play-journey"]').textContent=playbackFrame===null?'Play journey':'Pause';
   const fix=fixAtTime(points,time,fleetTrip.gapMs);
   controls.querySelector('#journey-status').textContent=playbackClock.format(time)+' · '+
-    (fix?speedLabel(fix.speedMps)+(Number.isFinite(fix.speedMps)?' · Device GPS':''):'GPS gap');
+    (fix?speedLabel(fix.speedMps)+(Number.isFinite(fix.speedMps)?(fleetTrip.sample?' · Simulated GPS':' · Device GPS'):''):'GPS gap');
 }
 function playbackStep(now){
   const last=fleetTrip?.points.at(-1)?.at;
