@@ -6,6 +6,12 @@ A server-backed web app for driveaway vehicle deliveries with a desktop dispatch
 
 Choose **Dispatch**, **Control Room**, **Ledger** or **Field** on the sign-in screen. Each uses the same jobs and permissions. Switch the design from **Device** after signing in. The choice is remembered on that device.
 
+## Dispatch desk and navigation
+
+- Office and owner accounts open on **Dispatch desk**. Search by vehicle, registration, job, client or driver. Filter by delivery status and choose **Track** on a job to see its driver, last reported town and GPS route. Use **Open** to get to handover photos, contacts, mileage and job updates. The reviews panel prioritises incidents and escalations.
+- **My deliveries** shows the driver's current vehicle, the next handover address and the action for that stage. Before collection, the navigation button opens the collection address in Google Maps. After collection, it opens the drop-off. Google Maps provides its traffic-aware driving directions. If a legacy job has only a town, confirm the street address with dispatch first.
+- The blue line on the dispatch map is the recorded Relay GPS route. **Plan in Google Maps** opens an independent directions search for the two addresses. Dispatch sees the last known fix if sharing stops or becomes stale. The web app pauses GPS sampling when hidden and starts a new route segment after resuming. Keeping live tracking while Google Maps is foregrounded requires a native Android location service.
+
 ## Run locally
 
 1. Install Node.js 24 or newer and run `npm install` to install the Web Push dependency.
