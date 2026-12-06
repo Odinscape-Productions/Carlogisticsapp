@@ -3,7 +3,9 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const nav={desk:['⌘','Dispatch desk'],overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],pay:['£','Pay'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],activity:['≡','Activity'],device:['⚙','Device']};
+const pageTitles={desk:'Dispatch',bookings:'Customer requests',jobs:'Jobs',live:'Live map',shifts:'Shift',pay:'Pay',updates:'Inbox',attention:'Reviews',vehicles:'Vehicles',support:'Inbox',team:'Team',activity:'Activity',device:'Settings'};
+const officeMenu=[['desk','⌘'],['support','◉'],['team','◎']];
+const driverMenu=[['jobs','▤'],['support','◉'],['shifts','◷']];
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
 const manage=()=>owner()||data?.user.role==='admin';
@@ -11,18 +13,9 @@ const when=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',time
 const date=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/London'});
 const greeting=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/London'}).format();
 const tab=crypto.randomUUID();
-let data=null,page='overview',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
+let data=null,page='desk',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
 let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
 const volatilePreferences=new Map();
-const workspaceDesigns={
-  dispatch:{name:'Dispatch',copy:'Sidebar and driver board'},
-  command:{name:'Control Room',copy:'Dark workspace with top navigation'},
-  ledger:{name:'Ledger',copy:'Schedule-first with a compact sidebar'},
-  field:{name:'Field',copy:'Delivery cards and review queue first'}
-};
-const savedDesign=devicePreference('design');
-let workspaceDesign=Object.hasOwn(workspaceDesigns,savedDesign)?savedDesign:'dispatch';
-document.documentElement?.setAttribute('data-design',workspaceDesign);
 let locationPermission='prompt',locationStatus=null,permissionSetupDismissed=devicePreference('setup-dismissed')==='yes';
 let attentionFilter='open';
 const activityTabs=[['','All activity'],['signed-in','Signed in'],['clocked-on','Clocked on'],['clocked-off','Clocked off'],['signed-out','Signed out'],['other','Other']];
@@ -45,7 +38,7 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 const person=id=>data.people.find(person=>person.id===id);
 const name=id=>person(id)?.name||'Unassigned';
 const jobById=id=>data?.jobs.find(job=>job.id===id);
-const brand='<div class="brand"><span class="mark" aria-hidden="true">R</span><span>Relay Dispatch</span></div>';
+const brand='<div class="brand"><span class="mark" aria-hidden="true"></span><span>Relay Dispatch</span></div>';
 const pill=(text,tone='')=>'<span class="pill '+tone+'">'+esc(text)+'</span>';
 const button=(label,action,id='',kind='soft')=>'<button type="button" class="'+kind+'" data-action="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
 const field=(label,name,value='',attr='required')=>'<label>'+esc(label)+'<input name="'+name+'" value="'+esc(value)+'" '+attr+'></label>';
@@ -112,20 +105,6 @@ function announce(count){
   notify(message);
   notifyDevice('A new support message is ready to read.','support','relay-support');
 }
-function designPicker(){
-  return '<div class="design-picker" role="group" aria-label="Workspace design">'+Object.entries(workspaceDesigns).map(([id,design])=>
-    '<button type="button" class="design-option" data-action="workspace-design" data-id="'+id+'" aria-pressed="'+(id===workspaceDesign)+'">'+
-    '<span class="design-preview design-preview-'+id+'" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><strong>'+design.name+'</strong><small>'+design.copy+'</small></button>').join('')+'</div>';
-}
-function chooseWorkspaceDesign(id){
-  if(!Object.hasOwn(workspaceDesigns,id)||id===workspaceDesign)return;
-  workspaceDesign=id;
-  document.documentElement?.setAttribute('data-design',id);
-  devicePreference('design',id);
-  if(data&&page==='overview')render();
-  for(const tile of root.querySelectorAll('[data-action="workspace-design"]'))tile.setAttribute('aria-pressed',String(tile.dataset.id===id));
-  redrawFleet();
-}
 function showLogin(error=''){
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();seenIncidents.clear();seenReviews.clear();attentionFilter='open';conversation='';pushActive=false;signedInGeneration++;stopGPS();stopLiveTracking();fleetMapView('fit');
   seenReviewQuestions.clear();activeDriverWarning='';readingReview='';
@@ -134,28 +113,31 @@ function showLogin(error=''){
   activityFilter=new URLSearchParams();resetActivity();
   payStaff='';payFrom='';payTo='';payRecords=null;payRequest++;
   const preview=typeof globalThis.relayPreview==='function';
-  const examples=preview?'<div class="demo"><p>Sample accounts use fictional jobs shared in this browser.</p><div class="actions">'+button('Owner','preview-login','owner','primary')+button('Office','preview-login','office')+button('Driver','preview-login','driver')+'</div></div>':'';
+  const examples=preview?'<div class="demo"><p>Try a sample shift using real UK locations. Jobs, people and vehicle records are fictional.</p><div class="actions">'+button('Office','preview-login','office','primary')+button('Driver','preview-login','driver')+button('Owner','preview-login','owner')+'</div></div>':'';
   const loginForm=form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in');
-  root.innerHTML='<main id="main-content" class="login showcase" tabindex="-1"><section class="hero">'+brand+'<div><h1>Every delivery<br> in view.</h1><p>Plan collections, track handovers and review exceptions in one workspace.</p></div><section class="showcase-designs"><h2>Choose a workspace design</h2>'+designPicker()+'</section></section><section class="loginPane"><div class="loginForm"><h2>'+(preview?'Try Relay Dispatch':'Sign in to Relay')+'</h2>'+examples+
+  root.innerHTML='<main id="main-content" class="login showcase" tabindex="-1"><section class="hero">'+brand+'<div><h1>Vehicle deliveries</h1><p>Assign jobs, guide drivers to each handover and follow progress from dispatch.</p></div></section><section class="loginPane"><div class="loginForm"><h2>'+(preview?'Choose a role':'Sign in to Relay')+'</h2>'+examples+
     (preview?'<details class="custom-login"><summary>Sign in with a custom account</summary>'+loginForm+'</details>':loginForm)+
-    '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
+    '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+
+    '<a class="customer-link" href="'+(preview?'book/':'/book/')+'">Get a quote or book a delivery</a></div></section></main>';
 }
 function render(){
-  const allowed=inOffice()?['desk','overview','jobs','live','attention','support','board','vehicles','shifts','pay','team',...(owner()?['activity']:[]),'device']:['jobs','updates','support','shifts','pay','device'];
-  if(!allowed.includes(page))page=allowed[0];
+  const menuItems=inOffice()?officeMenu:driverMenu;
+  const allowed=inOffice()?['desk','bookings','live','attention','support','vehicles','shifts','pay','team',...(owner()?['activity']:[]),'device']:['jobs','updates','support','shifts','pay','device'];
+  if(!allowed.includes(page))page=menuItems[0][0];
+  const activeTab={live:'desk',attention:'desk',vehicles:'desk',bookings:'desk',updates:'support',activity:'team',pay:inOffice()?'team':'shifts',shifts:inOffice()?'team':'shifts'}[page]||page;
   const workspaceClass=inOffice()?'office-app':'driver-app';
   const view=root.querySelector('#page-content');
   if(view&&root.firstElementChild.classList.contains(workspaceClass)){
-    root.querySelector('#page-title').textContent=nav[page][1];
+    root.querySelector('#page-title').textContent=pageTitles[page];
     root.querySelector('.account-name').textContent=data.user.name;
     for(const item of root.querySelectorAll('.side [data-action="page"]')){
-      if(item.dataset.id===page)item.setAttribute('aria-current','page');
+      if(item.dataset.id===activeTab)item.setAttribute('aria-current','page');
       else item.removeAttribute('aria-current');
     }
     view.innerHTML=pageContent();
   }else{
-    const menu=allowed.map(id=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===page?'aria-current="page"':'')+'><span aria-hidden="true">'+nav[id][0]+'</span>'+nav[id][1]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':id==='updates'?'<span class="nav-count" data-job-unread hidden></span>':'')+'</button>').join('');
-    root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav><div class="end eyebrow">'+(data.demo?'Demo workspace':'Dispatch workspace')+'</div></aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(nav[page][1])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="review-bar"></div><div id="driver-readiness"></div><div id="message-banner" class="alert-banner" role="status"></div><div id="job-update-banner" class="alert-banner" role="status"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+    const menu=menuItems.map(([id,icon])=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===activeTab?'aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+pageTitles[id]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':'')+'</button>').join('');
+    root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav>'+(data.demo?'<div class="end eyebrow">Sample workspace</div>':'')+'</aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(pageTitles[page])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Settings','page','device','link')+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="driver-readiness"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   }
   updateCues();
   redrawFleet();
@@ -176,35 +158,16 @@ function updateReviewCues(){
     badge.hidden=!count;badge.textContent=count>99?'99+':count||'';
     bell.setAttribute('aria-label','Review notifications, '+count+(owner()?' escalated':' unresolved'));
   }
-  const bar=root.querySelector('#review-bar');
-  const incidents=unresolved.filter(item=>item.type==='incident').length;
-  const next='<div class="review-bar"><div><strong>'+(unresolved.length?unresolved.length+' unresolved '+(unresolved.length===1?'review':'reviews'):'No unresolved reviews')+'</strong>'+
-    (escalated?pill(escalated+' escalated','amber'):'')+(incidents?pill(incidents+' '+(incidents===1?'incident':'incidents'),'amber'):'')+'</div>'+
-    (page!=='attention'?button('Open review queue','review-open','','link'):'')+'</div>';
-  const banner=page==='desk'?'':next;
-  if(bar&&bar.innerHTML!==banner)bar.innerHTML=banner;
 }
+const unreadUpdates=()=>inOffice()?0:(data.jobUpdates||[]).filter(update=>!update.read).length+(data.reviewDiscussions||[]).filter(unreadReview).length;
 function updateCues(){
   updateReviewCues();
   const driverBanner=root.querySelector('#driver-readiness');
   const warning=activeReadiness();
   const warningMarkup=warning?'<section class="readiness-banner"><div><strong>'+readinessTitle(warning)+'</strong><p>'+readinessCopy(warning,true)+'</p></div>'+button(readinessAction(warning),'driver-prepare')+'</section>':'';
   if(driverBanner&&driverBanner.innerHTML!==warningMarkup)driverBanner.innerHTML=warningMarkup;
-  const count=unread(),badge=root.querySelector('[data-unread]'),banner=root.querySelector('#message-banner');
-  if(!badge||!banner)return;
-  badge.hidden=!count;badge.textContent=count||'';
-  badge.setAttribute('aria-label',count+' unread support messages');
-  const next=count&&!owner()&&page!=='support'&&page!=='desk'?'<strong>'+count+' unread support '+(count===1?'message':'messages')+'</strong>'+button('Open inbox','page','support','link'):'';
-  if(banner.innerHTML!==next)banner.innerHTML=next;
-  const updateCount=(data.jobUpdates||[]).filter(update=>!update.read).length;
-  const reviewCount=inOffice()?0:(data.reviewDiscussions||[]).filter(unreadReview).length;
-  const updateBadge=root.querySelector('[data-job-unread]'),updateBanner=root.querySelector('#job-update-banner');
-  if(updateBadge&&updateBanner){
-    updateBadge.hidden=!(updateCount+reviewCount);updateBadge.textContent=(updateCount+reviewCount)||'';
-    updateBadge.setAttribute('aria-label',updateCount+' unread job updates, '+reviewCount+' new review requests');
-    const nextUpdate=(reviewCount||updateCount)&&page!=='updates'?'<strong>'+[reviewCount?reviewCount+' new review '+(reviewCount===1?'request':'requests'):'',updateCount?updateCount+' unread job '+(updateCount===1?'update':'updates'):''].filter(Boolean).join(' · ')+'</strong>'+button('View updates','page','updates','link'):'';
-    if(updateBanner.innerHTML!==nextUpdate)updateBanner.innerHTML=nextUpdate;
-  }
+  const count=unread()+unreadUpdates(),badge=root.querySelector('[data-unread]');
+  if(badge){badge.hidden=!count;badge.textContent=count||'';badge.setAttribute('aria-label',count+' unread')}
   const officeStatus=root.querySelector('#office-indicator');
   if(officeStatus&&officeStatus.innerHTML!==officeIndicator())officeStatus.innerHTML=officeIndicator();
   const connection=root.querySelector('#connection-banner');
@@ -222,7 +185,7 @@ function permissionSetup(){
     (alerts?button('Allow notifications','notifications'):'')+(location?button('Allow location','location-permission'):'')+
     button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
-function pageContent(){return ({desk:dispatchDesk,overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
+function pageContent(){return ({desk:dispatchDesk,bookings:bookingsPage,attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
@@ -231,24 +194,12 @@ function setPage(id){
   if(page==='pay')loadPay();
   if(fleetPageOpen())refreshTrip();
 }
-function overview(){
-  const active=data.jobs.filter(job=>job.step<4),issues=openReviews();
-  const counts=[[active.length,'Open jobs','Assigned and underway'],[active.filter(job=>job.step===3).length,'In transit','Vehicles being delivered'],[issues.length,'Need attention','Unresolved reviews'],[data.jobs.length-active.length,'Delivered','Completed handovers']];
-  const cards='<div class="stats">'+counts.map(([n,title,copy])=>'<div class="card"><div class="tile">'+title+'</div><div class="metric">'+n+'</div><small>'+copy+'</small></div>').join('')+'</div>';
-  const reviews=panel('Needs attention',button('View reviews','review-open','','link'),'<div class="panelbody">'+(issues.slice(0,5).map(item=>'<div class="event"><span class="avatar" aria-hidden="true">!</span><div><h3>'+esc(item.title)+'</h3><small>'+esc(item.description||item.jobId)+'</small></div></div>').join('')||'<p class="empty">No open issues.</p>')+'</div>');
-  const fieldJobs='<div class="field-deliveries">'+[...active].sort((a,b)=>a.due.localeCompare(b.due)).slice(0,6).map(job=>'<article class="card"><div>'+status(job)+'<small>Due '+esc(job.due)+'</small></div><h3>'+esc(job.car)+'</h3><p>'+esc(job.from+' → '+job.to)+'</p><small>'+esc(name(job.driver))+'</small>'+button('Open '+job.id,'detail',job.id,'link')+'</article>').join('')+'</div>';
-  const sections={stats:cards,board:board(false),reviews,schedule:panel(workspaceDesign==='field'?'Open deliveries':'Delivery schedule',button('View all jobs','page','jobs','link'),workspaceDesign==='field'?(active.length?fieldJobs:'<p class="empty">No open deliveries.</p>'):jobTable(data.jobs))};
-  const orders={dispatch:['stats','board','reviews','schedule'],command:['stats','board','schedule','reviews'],ledger:['stats','schedule','reviews','board'],field:['stats','reviews','schedule','board']};
-  return intro('Dispatch overview','Vehicle movements, driver updates and handovers.',button('+ New job','edit','','primary'))+
-    '<div class="overview-layout">'+orders[workspaceDesign].map(key=>'<div class="overview-'+key+'">'+sections[key]+'</div>').join('')+'</div>';
-}
 const compareJobSchedule=(a,b)=>(a.workDate||'').localeCompare(b.workDate||'')||a.due.localeCompare(b.due);
 const driverWorkOrder=(a,b)=>Number(b.step>0)-Number(a.step>0)||compareJobSchedule(a,b)||b.step-a.step;
-const deskFilters=[['open','Open'],['transit','In transit'],['delivered','Delivered'],['all','All']];
-const deskMatches={open:job=>job.step<4,transit:job=>job.step===3,delivered:job=>job.step===4,all:()=>true};
+const deskFilters=[['open','Open'],['transit','In transit'],['delivered','Delivered']];
+const deskMatches={open:job=>job.step<4,transit:job=>job.step===3,delivered:job=>job.step===4};
 function deskCounts(){
   const totals=[['Open deliveries',data.jobs.filter(deskMatches.open).length,'desk-filter','open'],
-    ['In transit',data.jobs.filter(deskMatches.transit).length,'desk-filter','transit'],
     ['Drivers sharing',Object.values(data.livePositions||{}).filter(fix=>fix.fresh).length,'page','live'],
     ['Open reviews',openReviews().length,'review-open','']];
   return totals.map(([label,count,action,id])=>'<button type="button" class="card desk-metric" data-action="'+action+'" data-id="'+id+'"><strong>'+count+'</strong><span>'+label+'</span></button>').join('');
@@ -256,7 +207,8 @@ function deskCounts(){
 function deskJobs(){
   const display=data.jobs.filter(job=>deskMatches[deskFilter](job)&&jobMatches(job,deskSearch)).sort(compareJobSchedule);
   return display.map(job=>'<li class="desk-job'+(fleetTrip?.id===job.id?' desk-job-selected':'')+'"><div class="desk-job-title"><strong>'+esc(job.car)+'</strong>'+status(job)+'</div><small>'+esc(job.plate+' · '+job.id)+'</small>'+
-    '<p>'+esc(job.from+' → '+job.to)+'</p><small>'+esc(name(job.driver)+(job.workDate?' · '+job.workDate:'')+' · Due '+job.due)+'</small><div class="desk-job-actions">'+
+    '<p>'+esc(job.from+' → '+job.to)+'</p><small>'+esc(name(job.driver)+(job.workDate?' · '+job.workDate:'')+' · Due '+job.due)+'</small>'+
+    (job.location?'<small>Last reported '+esc(job.location)+'</small>':'')+'<div class="desk-job-actions">'+
     button('Track '+job.id,'desk-track',job.id,'soft')+button('Open '+job.id,'detail',job.id,'link')+'</div></li>').join('')||'<li class="empty">No matching deliveries.</li>';
 }
 function deskReviews(){
@@ -268,13 +220,36 @@ function deskReviews(){
 function dispatchDesk(){
   const controls='<label class="desk-search">Search deliveries<input id="desk-search" type="search" value="'+esc(deskSearch)+'" placeholder="Vehicle, reg, client or driver"></label>'+
     '<div class="desk-filters" role="group" aria-label="Delivery status">'+deskFilters.map(([key,label])=>'<button type="button" class="soft" data-action="desk-filter" data-id="'+key+'" aria-pressed="'+(deskFilter===key)+'">'+label+'</button>').join('')+'</div>';
-  const jobs=panel('Deliveries',button('All jobs','page','jobs','link'),controls+'<ul id="desk-jobs" class="desk-list">'+deskJobs()+'</ul>','desk-queue');
+  const jobs=panel('Deliveries','',controls+'<ul id="desk-jobs" class="desk-list">'+deskJobs()+'</ul>','desk-queue');
   const reviews=panel('Needs attention',button('Review queue','review-open','','link'),'<ul id="desk-reviews" class="desk-list">'+deskReviews()+'</ul>');
-  const unreadCount=owner()?0:unread();
+  const pending=(data.bookings||[]).filter(request=>['new','accepted'].includes(request.status)).length;
   return '<div class="desk"><header class="desk-header"><div><div class="label">'+esc(greeting)+'</div><h1>Dispatch desk</h1></div><div id="desk-shortcuts" class="actions">'+
-    button('Driver board','page','board','link')+button('Support inbox'+(unreadCount?' · '+unreadCount+' unread':''),'page','support')+button('+ New job','edit','','primary')+'</div></header>'+
+    button('Vehicles','page','vehicles','link')+button('Customer requests'+(pending?' · '+pending:''),'page','bookings')+button('+ New job','edit','','primary')+'</div></header>'+
     '<div id="desk-counts" class="desk-metrics">'+deskCounts()+'</div><div class="desk-grid">'+jobs+'<div class="desk-map">'+fleetMapPanel(true)+'</div><div class="desk-side">'+
     '<div id="fleet-drivers">'+fleetDrivers(true)+'</div>'+reviews+'</div></div></div>';
+}
+const bookingStatus={new:'New',quoted:'Quote sent to status page',accepted:'Accepted',scheduled:'Scheduled',closed:'Closed'};
+const bookingById=id=>(data.bookings||[]).find(request=>request.id===id);
+function bookingsPage(){
+  const rows=(data.bookings||[]).map(request=>'<li class="booking-row"><div><h3>'+esc(request.car)+'</h3><p>'+esc(request.from+' → '+request.to)+'</p><small>'+
+    esc(request.name+' · '+request.id+' · '+date.format(request.createdAt))+'</small></div><div class="actions">'+pill(bookingStatus[request.status],request.status==='accepted'?'green':'')+button('Open '+request.id,'booking-open',request.id)+'</div></li>').join('');
+  const href=data.previewOnly?'book/':'/book/';
+  return intro('Customer requests','Review quotes and turn accepted requests into delivery jobs.','<a class="action-link soft" href="'+href+'" target="_blank" rel="noopener">Customer page</a>')+
+    panel('Requests','','<ul class="booking-list">'+(rows||'<li class="empty">New quotes and booking requests appear here.</li>')+'</ul>');
+}
+function bookingDetail(request){
+  const awaiting=['new','quoted'].includes(request.status);
+  const fields='<div class="two">'+field('Quoted price (£)','amount',request.quote?(request.quote.pence/100).toFixed(2):'','required type="number" min="0.01" max="99999.99" step="0.01"')+
+    area('Customer note','note',request.quote?.note,500)+'</div>';
+  show('booking',request.id,'Customer request '+request.id,'<div class="form">'+pill(bookingStatus[request.status])+
+    '<p><strong>'+esc(request.car)+'</strong> · '+esc(request.name)+'<br>'+esc(request.email)+'</p>'+
+    '<div class="two job-addresses"><div><small>Collection</small><address>'+esc(request.collectionAddress)+'</address></div><div><small>Delivery</small><address>'+esc(request.deliveryAddress)+'</address></div></div>'+
+    (request.workDate?'<p>Preferred date '+esc(request.workDate)+'</p>':'')+(request.notes?'<p>'+esc(request.notes)+'</p>':'')+
+    (awaiting?form('booking-quote',hide('booking',request.id)+fields,'Publish quote'):
+      request.status==='accepted'?'<div class="actions">'+button('Schedule delivery','booking-schedule',request.id,'primary')+'</div>':
+      request.jobId?button('Open '+request.jobId,'detail',request.jobId):'')+
+    (request.quote&&!awaiting?'<small>Quoted '+esc(priced(request.quote.pence))+'</small>':'')+
+    (awaiting?'<small>The customer can view the quote using their status link.</small>':'')+'</div>');
 }
 const hasAttention=job=>Boolean(job.issue||job.warning);
 const newestAttention=job=>job.attentionHistory?.at(-1);
@@ -405,9 +380,6 @@ function undoForm(job){
     '<p>Undo <strong>'+esc(latest.kind.toLowerCase())+'</strong> by '+esc(latest.by)+' and restore the previous issue state.</p>'+
     '<p class="collection-alert">'+esc(attentionState(latest.before))+'</p>','Restore previous state'));
 }
-function jobTable(list){
-  return '<div class="tablewrap" tabindex="0" role="region" aria-label="Delivery schedule"><table><thead><tr>'+['Vehicle','Route','Driver','Due','Status','Details'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+[...list].sort((a,b)=>a.due.localeCompare(b.due)).map(job=>'<tr><td><strong>'+esc(job.car)+'</strong><small>'+esc(job.plate)+' · '+esc(job.id)+'</small></td><td>'+esc(job.from)+' → '+esc(job.to)+'</td><td>'+esc(name(job.driver))+'</td><td><strong>'+esc(job.due)+'</strong></td><td>'+status(job)+'</td><td>'+button('Open '+job.id,'detail',job.id,'link')+'</td></tr>').join('')+'</tbody></table>'+(!list.length?'<p class="empty">No matching jobs.</p>':'')+'</div>';
-}
 function jobMatches(job,value){
   const searchText=value.toLowerCase().trim();
   return [job.plate,job.car,job.id,job.client,job.from,job.to,name(job.driver)].some(field=>String(field||'').toLowerCase().includes(searchText));
@@ -444,21 +416,19 @@ function driverJobs(){
     (job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+'</p>':'')+
     '<div class="driver-next-actions">'+navigationLink(job)+button(nextDriverAction(job),'step',job.id,'soft')+'</div>'+
     '<small>Open directions while parked. Relay location updates may pause while Maps is in front.</small><div class="actions driver-job-tools">'+
-    button('Handover photo','driver-photo',job.id,'link')+button('Job details','detail',job.id,'link')+button('Message dispatch'+(incoming(job).length?' · '+incoming(job).length+' unread':''),'thread',job.id,'link')+'</div></article>'+
+    button('Record handover','driver-handover',job.id,'link')+button('Job details','detail',job.id,'link')+button('Message dispatch'+(incoming(job).length?' · '+incoming(job).length+' unread':''),'thread',job.id,'link')+'</div></article>'+
     (active.length>1?'<section class="panel driver-upcoming"><div class="panelhead"><h2>Other assigned deliveries</h2></div><ul>'+active.slice(1).map(row).join('')+'</ul></section>':'')+
     history;
 }
 function jobsPage(){
-  if(!inOffice())return '<div class="driver-dispatch"><header class="driver-page-title"><h1>My deliveries</h1>'+pill(data.shift?'On shift':'Off shift',data.shift?'green':'')+'</header>'+driverSafety()+
+  return '<div class="driver-dispatch"><header class="driver-page-title"><h1>My deliveries</h1>'+pill(data.shift?'On shift':'Off shift',data.shift?'green':'')+'</header>'+driverSafety()+
     '<div class="driver-jobs">'+driverJobs()+'</div></div>';
-  return intro('Delivery jobs','Assign drivers, check deadlines and review handovers.',button('+ New job','edit','','primary'))+panel('All jobs',search('Search jobs'),'<div id="search-results">'+jobTable(data.jobs.filter(matches))+'</div>');
 }
 function driverSafety(){
   const recent=(data.incidents||[])[0];
   const reportStatus=recent?'<p role="status">'+esc(recent.id)+' · '+esc(recent.status==='open'?'Report sent. Waiting for the office to acknowledge it.':recent.status==='acknowledged'?'The office acknowledged your report.':'The office marked your report resolved.')+'</p>':'';
-  return '<section class="driver-safety card"><div><h2>Driver safety</h2><p class="muted" id="driver-sharing-status">'+esc(sharingStatus())+'</p>'+reportStatus+'</div><div class="actions">'+
-    (data.shift?button(liveTimer!==null?'Stop sharing location':data.previewOnly?'Share sample location':'Share live location','live-toggle'):'')+
-    clockButton()+button('Breakdown or stranded','report-incident','','danger')+'</div></section>';
+  return '<section class="driver-safety card">'+(reportStatus||'<small id="driver-sharing-status">'+esc(sharingStatus())+'</small>')+
+    '<div class="actions">'+(!data.shift?clockButton():button('Shift controls','page','shifts','link'))+button('Breakdown or stranded','report-incident','','link')+'</div></section>';
 }
 function sharingStatus(){
   if(!data.shift)return 'Clock on to share your location and record delivery mileage.';
@@ -498,8 +468,10 @@ function shiftsPage(){
   const flags=(data.workFlags||[]).map(flag=>'<article class="attention-row"><div><h3>'+esc(flag.kind)+'</h3><small>'+esc(flag.worker===data.user.id?data.user.name:name(flag.worker))+' · '+esc(flag.scheduled?'Due '+flag.scheduled:date.format(flag.at))+(flag.jobId?' · '+esc(flag.jobId):'')+'</small>'+
     (flag.review?'<p>'+esc(flag.review.note)+'</p><small>Reviewed by '+esc(flag.review.by)+'</small>':'')+'</div><div class="actions">'+pill(flag.review?'Reviewed':'Needs review',flag.review?'green':'amber')+
     (inOffice()&&!flag.review?button('Review','review-shift-flag',flag.id):'')+'</div></article>').join('');
-  return intro('Shifts',data.shift?'Clocked on since '+when.format(data.shift.inAt)+'.':'You’re clocked off.',clockButton())+
-    '<div class="callout">'+(!inOffice()?'Your location is shared only during a shift. GPS mileage is recorded from collection to delivery.':'View clock records and review missing job or shift entries.')+'</div>'+
+  const controls='<div class="actions">'+button(inOffice()?'Pay':'My pay','page','pay','link')+clockButton()+'</div>';
+  const sharing=!inOffice()?'<div class="callout"><span id="driver-sharing-status">'+esc(sharingStatus())+'</span>'+
+    (data.shift?button(liveTimer!==null?'Stop sharing':data.previewOnly?'Share sample location':'Share location','live-toggle'):'')+'</div>':'';
+  return intro('Shift',data.shift?'Clocked on since '+when.format(data.shift.inAt)+'.':'You’re clocked off.',controls)+sharing+
     '<div class="split">'+panel('Shift history','','<ul class="panelbody fleet-list">'+(history||'<li class="empty">No shifts recorded.</li>')+'</ul>')+
     panel('Work record exceptions','','<div class="panelbody">'+(flags||'<p class="empty">No exceptions recorded.</p>')+'</div>')+'</div>';
 }
@@ -584,12 +556,12 @@ function vehicleRows(){
   return '<div class="tablewrap" tabindex="0" role="region" aria-label="Vehicle register"><table><thead><tr>'+['Vehicle','Assigned driver','Client','Route','Status','Record'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+[...current.values()].filter(matches).map(job=>'<tr><td><strong>'+esc(job.plate)+'</strong><small>'+esc(job.car)+'</small></td><td>'+esc(name(job.driver))+'</td><td><strong>'+esc(job.client)+'</strong><small>'+esc(job.clientContact)+'</small></td><td>'+esc(job.from)+' → '+esc(job.to)+'</td><td>'+status(job)+'</td><td>'+button('Vehicle details','vehicle',job.id,'link')+'</td></tr>').join('')+'</tbody></table>'+(![...current.values()].some(matches)?'<p class="empty">No matching vehicles.</p>':'')+'</div>';
 }
 function vehiclesPage(){return intro('Vehicle register','Find a vehicle by registration, client, driver or route.')+panel('All vehicles',search('Search vehicles'),'<div id="search-results">'+vehicleRows()+'</div>')}
-function board(full){
-  const moving=data.jobs.filter(job=>job.step<4).sort((a,b)=>a.due.localeCompare(b.due));
-  const rows=(full?moving:moving.slice(0,4)).map(job=>'<div class="arrivalrow"><div><strong>'+esc(name(job.driver))+'</strong><small>'+esc(job.plate)+'</small></div><div><div class="location">'+esc(job.location||'Awaiting report')+'</div><small>'+esc(job.locationAt?'Reported '+when.format(job.locationAt):job.location?'Example report':'')+'</small></div><div>'+(job.check?pill(job.check,job.issue?'amber':'blue'):status(job))+'</div><div class="full-only">'+esc(job.to)+'</div><div><div class="due">'+esc(job.due)+'</div>'+button('Open','detail',job.id,'link')+'</div></div>').join('');
-  return panel('Driver board',full?pill(moving.length+' open jobs','blue'):button('View board','page','board','link'),'<div class="arrivals"><div class="arrivalhead"><span>Driver</span><span>Last location</span><span>Status</span><span class="full-only">Destination</span><span>Due</span></div>'+(rows||'<p class="empty">No open deliveries.</p>')+'</div>','arrival '+(full?'full':''));
+function inboxSections(){
+  if(inOffice())return '';
+  const items=[['support','Messages',unread()],['updates','Job updates',unreadUpdates()]];
+  return '<div class="inbox-sections actions" role="group" aria-label="Inbox sections">'+items.map(([id,label,count])=>
+    '<button class="soft" type="button" data-action="page" data-id="'+id+'" aria-pressed="'+(page===id)+'">'+label+(count?' · '+count:'')+'</button>').join('')+'</div>';
 }
-function boardPage(){return intro('Driver board','Latest reported place, ordered by delivery deadline.')+board(true)}
 function updatesPage(){
   const requests=[...(data.reviewDiscussions||[])].sort((a,b)=>Number(a.closed)-Number(b.closed)||(b.messages.at(-1)?.at||0)-(a.messages.at(-1)?.at||0)).map(item=>
     '<article class="attention-row"><div><h3>'+esc(item.title)+'</h3><small>'+esc(item.jobId||'Work record')+'</small></div><div class="actions">'+
@@ -602,7 +574,7 @@ function updatesPage(){
       '</div><div class="actions">'+(!update.read?pill('Unread','blue'):'')+(job?button('Open job','detail',job.id,'link'):'')+
       (!update.read?button('Mark as read','read-job-update',update.id):'')+'</div></article>';
   }).join('');
-  return intro('Updates','Job changes and questions from the office.')+
+  return intro('Inbox','Job changes and questions from the office.')+inboxSections()+
     panel('Review requests','','<div class="panelbody">'+(requests||'<p class="empty">No review requests.</p>')+'</div>','review-inbox')+
     panel('Job changes','','<div class="panelbody">'+(cards||'<p class="empty">No job updates yet.</p>')+'</div>');
 }
@@ -620,19 +592,31 @@ function supportPage(){
   const picked=jobById(conversation);
   const filters=inOffice()?'<label>Show <select id="inbox-filter"><option value="">Open conversations</option><option value="unread" '+(inboxFilter==='unread'?'selected':'')+'>Unread</option><option value="closed" '+(inboxFilter==='closed'?'selected':'')+'>Closed</option></select></label>':'';
   const thread=picked?threadView(picked):panel('Messages','','<p class="empty">Select a job conversation to see messages and reply.</p>');
-  return intro(inOffice()?'Support inbox':'Support','One conversation per job. Updates appear here for the driver and office.',inOffice()?button(data.user.available?'Go unavailable':'Go available','availability','','primary'):'')+
+  return intro('Inbox',inOffice()?'Reply to your drivers and share updates.':'Messages from dispatch.',inOffice()?button(data.user.available?'Go unavailable':'Go available','availability','','primary'):'')+
+    inboxSections()+
     '<div class="inbox">'+panel('Conversations',filters,'<div class="inbox-list">'+(list.map(item).join('')||'<p class="empty">No conversations in this view.</p>')+'</div>')+thread+'</div>';
 }
 function threadView(job){
   const thread=data.threads[job.id];
   const messages=thread?.messages||[];
-  const controls=inOffice()?button('Pick up chat','claim',job.id)+button('Close conversation','close-chat',job.id):button('Ask the office','escalate',job.id)+button('Quick job help','assist',job.id);
+  const controls=inOffice()&&thread?.status!=='closed'?(!thread?.owner?button('Take conversation','claim',job.id,'link'):'')+button('Close conversation','close-chat',job.id,'link'):
+    !inOffice()?button('Flag for dispatch','escalate',job.id,'link'):'';
   return panel(job.id+' · '+job.car,button('Job details','detail',job.id,'link'),'<div class="panelbody"><p class="muted">'+esc(thread?.owner&&inOffice()?'Handled by '+name(thread.owner):thread?.status==='closed'?'Conversation closed':data.online?'Office available':'Office offline · leave a message')+'</p><div id="message-log" class="chat" aria-label="Messages" role="log">'+(messages.map(message=>'<div class="msg '+(message.side===(inOffice()?'office':'driver')?'mine':'')+'"><strong>'+esc(message.name)+'</strong> <small>'+esc(when.format(message.at))+'</small><p>'+esc(message.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+controls+'</div>'+form('send',hide('id',job.id)+area('Message','message','',1200),'Send message')+'</div>','inbox-thread');
 }
 function teamPage(){
-  const people=data.people.map(person=>'<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+(person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div><div class="actions">'+(manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'')+(owner()&&person.role==='driver'?button(person.override?.until>Date.now()?'Edit driver override':'Driver pickup override','override-driver',person.id,'link'):'')+(owner()?button('View activity','staff-activity',person.id,'link')+button('View pay','staff-pay',person.id,'link')+staffExportControl(person,'link')+staffExportControl(person,'link','json'):'')+'</div></div></div>').join('');
-  return intro('Staff','Active means recent interaction in an open app tab. Inactive includes five minutes away or idle.',
-    '<div class="actions">'+(owner()?button('Recent activity','page','activity'):'')+(manage()?button('+ Add staff','staff','','primary'):'')+'</div>')+
+  const people=data.people.map(person=>{
+    const editControl=manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'';
+    const override=person.role==='driver'?button(person.override?.until>Date.now()?'Edit pickup override':'Pickup override','override-driver',person.id,'link'):'';
+    const records=owner()?'<details class="optional-fields"><summary>Records and settings</summary><div class="actions">'+
+      button('Activity','staff-activity',person.id,'link')+button('Pay','staff-pay',person.id,'link')+staffExportControl(person,'link')+
+      staffExportControl(person,'link','json')+override+'</div></details>':'';
+    return '<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+
+      pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+
+      (person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div>'+editControl+records+'</div></div>';
+  }).join('');
+  return intro('Team','Manage access and find staff records.',
+    '<div class="actions">'+button('My shift','page','shifts','link')+button('Pay','page','pay')+(owner()?button('Recent activity','page','activity'):'')+
+    (manage()?button('+ Add staff','staff','','primary'):'')+'</div>')+
     panel('Team directory','','<div class="panelbody">'+people+'</div>');
 }
 function staffExportPath(id,format){return '/api/staff-export?'+new URLSearchParams({staff:id,format})}
@@ -856,8 +840,7 @@ function devicePage(){
   return intro('Device settings','Set up Relay on this device.')+'<div class="split">'+
     panel('Notifications',pill(alertStatus,enabled?'green':''),'<div class="panelbody setting-copy"><p>'+esc(alertHelp)+'</p><div class="actions">'+alertControls+'</div></div>')+
     panel('Install Relay',installed?pill('Installed','green'):'','<div class="panelbody setting-copy"><p>'+esc(installed?'Relay is already open as an installed app.':'On Android, open Relay in Chrome. Choose Install app or Add to Home screen from the browser menu.')+'</p>'+(!installed&&installEvent?button('Install Relay','install','','primary'):'')+'</div>')+
-    (!inOffice()?panel('Collection location',pill(locationLabel,gpsJob||locationPermission==='granted'?'green':''),'<div class="panelbody setting-copy"><p>'+esc(locationHelp)+'</p><div class="actions">'+(canLocate()?button(locationPermission==='granted'?'Check location':'Allow location','location-permission','','primary'):'')+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div></div>'):'')+'</div>'+
-    panel('Workspace design','','<div class="panelbody device-designs">'+designPicker()+'</div>');
+    (!inOffice()?panel('Collection location',pill(locationLabel,gpsJob||locationPermission==='granted'?'green':''),'<div class="panelbody setting-copy"><p>'+esc(locationHelp)+'</p><div class="actions">'+(canLocate()?button(locationPermission==='granted'?'Check location':'Allow location','location-permission','','primary'):'')+(gpsJob?button('Stop monitoring','gps','stop'):'')+'</div></div>'):'')+'</div>';
 }
 let returnFocus=null;
 function show(kind,id,title,body){
@@ -891,6 +874,50 @@ function routeSummary(job){
 function handoverPhotoForm(job){
   return form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo');
 }
+const handoverStages=['Collection','Delivery'];
+function photoUrl(photo){
+  return data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
+}
+function proofCard(job,stage){
+  const record=job.handovers?.[stage]?.at(-1);
+  return '<section class="proof-card"><h3>'+stage+'</h3>'+(record?'<strong>'+esc(record.condition)+'</strong><small>'+
+    'Acknowledged by '+esc(record.signedBy)+' · '+esc(date.format(record.at))+'</small>'+
+    (record.odometer!==null?'<small>Odometer '+esc(record.odometer.toLocaleString('en-GB'))+' mi</small>':'')+
+    (record.note?'<p>'+esc(record.note)+'</p>':'')+'<small>Recorded by '+esc(record.by)+'</small>':'<small>No handover recorded.</small>')+'</section>';
+}
+function handoverForm(job){
+  const available=job.step>=3?handoverStages:['Collection'];
+  const stage=available.at(-1);
+  const options=available.map(value=>'<option'+(value===stage?' selected':'')+'>'+value+'</option>').join('');
+  const conditions=(data.handoverConditions||[]).map(value=>'<option>'+esc(value)+'</option>').join('');
+  const formMarkup=job.step>0?form('handover',hide('id',job.id)+'<label>Handover<select name="stage">'+options+'</select></label>'+
+    '<div class="two"><label>Vehicle condition<select name="condition" required><option value="">Choose condition</option>'+conditions+'</select></label>'+
+    field('Odometer miles (optional)','odometer','','inputmode="numeric" maxlength="7" pattern="[0-9]*"')+'</div>'+
+    area('Condition notes','note','',600)+field('Name of person confirming the handover','signedBy','','required maxlength="100"')+
+    '<label class="choice"><input type="checkbox" name="acknowledged" required>The named person confirmed this handover.</label>','Save handover'):
+    '<p class="muted">Start collection before recording the handover.</p>';
+  show('driver-handover',job.id,'Handover · '+job.id,'<div class="form">'+formMarkup+'<h3>Add a condition photo</h3>'+handoverPhotoForm(job)+'</div>');
+}
+async function downloadHandover(job){
+  const images=await Promise.all(job.photos.map(async photo=>{
+    const url=photoUrl(photo);
+    if(url.startsWith('data:'))return {stage:photo.stage,url};
+    const response=await fetch(url);
+    if(!response.ok)throw new Error('A handover photo could not be loaded. Try again.');
+    const blob=await response.blob();
+    if(!['image/jpeg','image/png','image/webp'].includes(blob.type))throw new Error('A handover photo could not be read.');
+    return {stage:photo.stage,url:await fileURL(blob)};
+  }));
+  const report='<!doctype html><html lang="en-GB"><meta charset="utf-8"><title>Relay handover '+esc(job.id)+'</title>'+
+    '<style>body{font:16px system-ui;color:#102a2a;max-width:820px;margin:36px auto;padding:0 20px}main{display:grid;gap:18px}section{border:1px solid #d0dcda;padding:14px;break-inside:avoid}small{display:block}address{white-space:pre-line;font-style:normal}img{max-width:32%;margin:8px 5px 0 0}h1,h2,h3,p{margin-block:4px 10px}</style>'+
+    '<main><header><strong>Relay Dispatch</strong><h1>Vehicle handover</h1><p>'+esc(job.id+' · '+job.car+' · '+job.plate)+'</p><p>'+esc(job.client)+'</p></header>'+
+    handoverStages.map((stage,index)=>'<div><h2>'+stage+' address</h2><address>'+esc(index?job.deliveryAddress||job.to:job.collectionAddress||job.from)+'</address>'+
+      proofCard(job,stage)+images.filter(image=>image.stage===stage).map(image=>'<img alt="'+stage+' condition photo" src="'+esc(image.url)+'">').join('')+'</div>').join('')+'</main></html>';
+  const url=URL.createObjectURL(new Blob([report],{type:'text/html;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='relay-handover-'+job.id+'.html';
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function jobDetail(job){
   const missing=new Set(job.outstanding);
   const activelyDriving=!inOffice()&&job.step<4;
@@ -898,24 +925,37 @@ function jobDetail(job){
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
   const gps=activelyDriving&&job.step>0&&job.step<3?data.shift?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(canLocate()?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo&&gpsJob!==job.id?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>Start monitoring at the collection address while parked. Keep Relay open for departure warnings.</small>':'<small>Clock on to use collection location monitoring.</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
-  const actions=inOffice()?button('Edit job','edit',job.id,'primary')+button('Record or edit mileage','job-mileage',job.id)+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?navigationLink(job)+button(nextDriverAction(job),'step',job.id)+button('Parked check-in','check',job.id):'';
+  const staffOptions=inOffice()?button('Record or edit mileage','job-mileage',job.id,'link')+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:'';
+  const actions=inOffice()?button('Edit job','edit',job.id,'primary'):activelyDriving?navigationLink(job)+button(nextDriverAction(job),'step',job.id)+button('Parked check-in','check',job.id,'link'):'';
   const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
-    const url=data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
-    return '<a href="'+esc(url)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(url)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
+    return '<a href="'+esc(photoUrl(photo))+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(photoUrl(photo))+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
   }).join('')+'</div>':'<small>No handover photos yet.</small>';
-  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+routeSummary(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?handoverPhotoForm(job):'')+'</div>');
+  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+routeSummary(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job messages','thread',job.id,'link')+'</div>'+
+    (staffOptions?'<details class="optional-fields"><summary>Mileage and review options</summary><div class="actions">'+staffOptions+'</div></details>':'')+pickup+gps+
+    '<div class="proof-head"><h3>Handover evidence</h3>'+(inOffice()?button('Download handover report','download-handover',job.id,'link'):button('Record handover','driver-handover',job.id,'link'))+'</div><div class="two">'+
+    handoverStages.map(stage=>proofCard(job,stage)).join('')+'</div>'+photos+'</div>');
 }
 function vehicle(job){
-  const history=data.jobs.filter(item=>item.plate.toUpperCase().replace(/\s/g,'')===job.plate.toUpperCase().replace(/\s/g,''));
-  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+addresses(job)+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3>'+jobTable(history)+'</div>');
+  const history=data.jobs.filter(item=>item.plate.toUpperCase().replace(/\s/g,'')===job.plate.toUpperCase().replace(/\s/g,'')).sort((a,b)=>compareJobSchedule(b,a));
+  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+addresses(job)+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3><ul class="booking-list">'+
+    history.map(item=>'<li class="booking-row"><div><strong>'+esc(item.from+' → '+item.to)+'</strong><small>'+esc(item.workDate||item.id)+' · '+esc(name(item.driver))+'</small></div><div class="actions">'+status(item)+button('Open '+item.id,'detail',item.id,'link')+'</div></li>').join('')+'</ul></div>');
 }
-function edit(job){
+function edit(job,booking){
   if(!inOffice())return;
-  const drivers=data.people.filter(person=>person.role==='driver'&&(person.active||person.id===job?.driver));
-  show('edit',job?.id,job?'Edit job':'New job',form('job',hide('id',job?.id)+hide('revision',job?.detailsRevision||0)+
-    '<div class="two">'+field('Vehicle','car',job?.car)+field('Registration','plate',job?.plate)+field('Client','client',job?.client)+field('Client contact','clientContact',job?.clientContact,'maxlength="160"')+field('Collection town or city','from',job?.from)+field('Delivery town or city','to',job?.to)+field('Collection contact','collectionContact',job?.collectionContact,'maxlength="160"')+field('Delivery contact','deliveryContact',job?.deliveryContact,'maxlength="160"')+field('Collection time','pick',job?.pick??'09:00','type="time" required')+field('Delivery deadline','due',job?.due??'12:00','type="time" required')+'</div>'+
-    field('Job date','workDate',job?.workDate||jobDate(),'type="date" required')+'<small>Include a building or unit number and postcode where applicable.</small><div class="two">'+area('Full collection address','collectionAddress',job?.collectionAddress,500,!job||!!job.collectionAddress)+area('Full delivery address','deliveryAddress',job?.deliveryAddress,500,!job||!!job.deliveryAddress)+'</div>'+
-    '<label>Assigned driver<select name="driver" required><option value="">Select a driver</option>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===job?.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>'+area('Job instructions','notes',job?.notes),'Save job'));
+  const draft=job||booking||{};
+  const drivers=data.people.filter(person=>person.role==='driver'&&(person.active||person.id===draft.driver));
+  const driverField='<label>Driver<select name="driver" required><option value="">Select a driver</option>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===draft.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>';
+  const leg=(title,town,address,time,placeholder)=>'<div class="form customer-leg"><h3>'+title+'</h3>'+field('Town or city',town,draft[town])+
+    area('Address and postcode',address,draft[address],500,!job||!!draft[address])+field('Time',time,draft[time]||placeholder,'type="time" required')+'</div>';
+  const extra='<details class="optional-fields"><summary>Contacts and instructions</summary><div class="form">'+field('Client contact','clientContact',draft.clientContact,'maxlength="160"')+
+    field('Collection contact','collectionContact',draft.collectionContact,'maxlength="160"')+field('Delivery contact','deliveryContact',draft.deliveryContact,'maxlength="160"')+
+    area('Job instructions','notes',draft.notes)+'</div></details>';
+  show('edit',job?.id,booking?'Schedule '+booking.id:job?'Edit job':'New job',form('job',hide('id',job?.id)+hide('revision',job?.detailsRevision||0)+
+    (booking?hide('booking',booking.id):'')+'<div class="two">'+field('Vehicle','car',draft.car)+field('Registration','plate',draft.plate)+
+    field('Client','client',draft.client||booking?.name)+driverField+'</div>'+
+    field('Job date','workDate',draft.workDate||jobDate(),'type="date" required')+
+    '<div class="two">'+leg('Collection','from','collectionAddress','pick','09:00')+leg('Delivery','to','deliveryAddress','due','12:00')+'</div>'+extra,
+    booking?'Schedule delivery':'Save job'));
 }
 function staff(person){
   if(!manage())return;
@@ -1388,7 +1428,6 @@ async function refresh(force=false){
 document.addEventListener('click',async event=>{
   const target=event.target.closest('[data-action]');
   if(!target)return;
-  if(target.dataset.action==='workspace-design'){chooseWorkspaceDesign(target.dataset.id);return}
   if(target.dataset.action==='install'){await installRelay();return}
   if(target.dataset.action==='preview-login'&&typeof globalThis.relayPreview==='function'){
     try{await api('/api/login',{login:target.dataset.id,password:'relay-preview'});viewVersion++;await refresh(true)}catch(error){notify(error.message)}
@@ -1399,6 +1438,8 @@ document.addEventListener('click',async event=>{
   try{
     switch(action){
       case 'page':setPage(id);break;
+      case 'booking-open':if(inOffice()&&bookingById(id))bookingDetail(bookingById(id));break;
+      case 'booking-schedule':if(inOffice()&&bookingById(id)?.status==='accepted')edit(null,bookingById(id));break;
       case 'open-review':openReview(id);break;
       case 'review-job-record':if(inOffice()&&job&&modalKind==='review-case'){
         const reviewId=modalId;
@@ -1457,7 +1498,8 @@ document.addEventListener('click',async event=>{
       case 'download-staff':if(owner()&&data.previewOnly)await downloadPreviewStaff(id,target.dataset.format);break;
       case 'close':closeModal();break;
       case 'detail':if(job)jobDetail(job);break;
-      case 'driver-photo':if(!inOffice()&&job)show('driver-photo',id,'Handover photo · '+job.id,handoverPhotoForm(job));break;
+      case 'driver-handover':if(!inOffice()&&job)handoverForm(job);break;
+      case 'download-handover':if(inOffice()&&job)await downloadHandover(job);break;
       case 'vehicle':if(job)vehicle(job);break;
       case 'edit':edit(job);break;
       case 'thread':if(job)setThread(job);break;
@@ -1540,8 +1582,7 @@ document.addEventListener('click',async event=>{
       case 'confirm-undo':if(job&&owner())undoForm(job);break;
       case 'claim':
       case 'close-chat':
-      case 'escalate':
-      case 'assist':await act(action,{id});break;
+      case 'escalate':await act(action,{id});break;
       case 'logout':
         try{await finishLiveSharing()}catch{}
         viewVersion++;await api('/api/logout',{});viewVersion++;showLogin();break;
@@ -1590,8 +1631,10 @@ document.addEventListener('submit',async event=>{
       notify('Mileage saved.');return;
     }
     await act(kind,values);
+    if(kind==='booking-quote'){bookingDetail(bookingById(values.booking));notify('Quote published.');return}
+    if(kind==='job'&&values.booking){bookingDetail(bookingById(values.booking));notify('Booking scheduled.');return}
     if(kind.startsWith('pay-')){closeModal();await loadPay();notify('Pay record saved.');return}
-    if(['photo','check','step'].includes(kind)){
+    if(['photo','handover','check','step'].includes(kind)){
       const job=jobById(values.id);
       jobDetail(job);
       if(kind==='step'&&job.step===2)publishLiveFix();
@@ -1603,7 +1646,7 @@ document.addEventListener('submit',async event=>{
       if(log)log.scrollTop=log.scrollHeight;
       root.querySelector('[name="message"]')?.focus();
     }else closeModal();
-    notify(({job:'Job saved.',staff:'Account saved.',step:'Status saved.',check:'Check-in saved.',photo:'Photo uploaded.',send:'Message sent.',override:'Pickup override saved.','update-issue':'Issue updated.',resolve:'Issue resolved.','undo-issue':'Previous issue state restored.','review-question':'Question sent to the driver.','review-reply':'Response sent to the office.','review-decision':'Decision saved and review closed.','escalate-review':'Escalated to the owner.','report-incident':'Report sent. Keep Relay open for the office response.','resolve-incident':'Incident report resolved.'})[kind]);
+    notify(({job:'Job saved.',staff:'Account saved.',step:'Status saved.',check:'Check-in saved.',photo:'Photo uploaded.',handover:'Handover saved.',send:'Message sent.',override:'Pickup override saved.','update-issue':'Issue updated.',resolve:'Issue resolved.','undo-issue':'Previous issue state restored.','review-question':'Question sent to the driver.','review-reply':'Response sent to the office.','review-decision':'Decision saved and review closed.','escalate-review':'Escalated to the owner.','report-incident':'Report sent. Keep Relay open for the office response.','resolve-incident':'Incident report resolved.'})[kind]);
   }catch(error){
     if(kind==='step'&&error.status===409&&/Clock on or confirm|Share a current location/.test(error.message)){
       await refresh(true);
@@ -1623,7 +1666,7 @@ root.addEventListener('input',event=>{
   }
   if(event.target.id!=='search')return;
   query=event.target.value;
-  root.querySelector('#search-results').innerHTML=page==='vehicles'?vehicleRows():jobTable(data.jobs.filter(matches));
+  root.querySelector('#search-results').innerHTML=vehicleRows();
 });
 root.addEventListener('change',event=>{
   if(event.target.id==='inbox-filter'){inboxFilter=event.target.value;render();root.querySelector('#inbox-filter')?.focus()}
