@@ -587,7 +587,7 @@ function payResults(){
     payTable('Delivery pay',['Job and date','Miles and evidence','Rate','Amount'],deliveries.map(line=>[
       '<strong>'+esc(line.id+' · '+line.car)+'</strong><small>'+esc(line.day||'Completion date needed')+'</small>',
       '<strong>'+esc(line.miles==null?'Mileage needs review':line.miles.toFixed(2)+' mi')+'</strong><small>'+esc(line.source+(line.extraMiles==null?'':' · '+line.extraMiles.toFixed(2)+' extra mi'))+'</small>'+(line.reason?'<small>'+esc(line.reason)+'</small>':'')+
-        (owner()?button('Confirm mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.')+
+        (owner()?button('Edit mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.')+
     payTable('Daily hours',['Date','Total','Of which verified'],days.map(day=>[esc(day.day),esc(hoursWorked(day.duration)),esc(hoursWorked(day.verified))]),'No closed hours in this period.')+
     payTable('Shift records',['Record','Clocked on','Clocked off','Hours in period'],shifts.map(shift=>[
       esc(shift.id)+(shift.reason?'<small>'+esc('Verified by '+shift.by+' · '+shift.reason)+'</small>'+(owner()?button('Withdraw','pay-withdraw-time',shift.id,'link'):''):''),
@@ -629,13 +629,6 @@ function payForm(kind,id){
     show(kind,id,'Record verified hours · '+member.name,form(kind,staff+field('Work date','day',today,'required type="date"')+
       '<div class="two">'+field('Clocked on','start','','required type="time"')+field('Clocked off','end','','required type="time"')+'</div>'+check('Clock-off was the following day','overnight',false)+
       area('Reason and evidence','reason','',500,true),'Save verified hours'));
-  }else if(kind==='pay-mileage'){
-    const line=payRecords?.deliveries.find(item=>item.id===id);
-    if(!line)return;
-    const drivers=line.eligibleDrivers.map(id=>'<option value="'+esc(id)+'" '+(member.id===id?'selected':'')+'>'+esc(name(id))+'</option>').join('');
-    show(kind,id,'Confirm mileage · '+id,form(kind,hide('job',id)+'<label>Payee<select name="staff" required>'+drivers+'</select></label>'+
-      (line.day?'<p class="muted">Completed '+esc(line.day)+'</p>':field('Verified completion date','completedDay',today,'required type="date"'))+
-      field('Verified total miles','miles',line.miles==null?'':line.miles.toFixed(2),money)+area('Reason and evidence','reason','',500,true),'Save mileage'));
   }else if(kind==='pay-adjustment'){
     const flags=(payRecords?.exceptions||[]).map(flag=>'<option value="'+esc(flag.id)+'">'+esc(flag.kind+(flag.jobId?' · '+flag.jobId:''))+'</option>').join('');
     show(kind,id,'Proposed adjustment · '+member.name,form(kind,staff+field('Date','day',today,'required type="date"')+
@@ -648,6 +641,36 @@ function payForm(kind,id){
     const type=kind==='pay-withdraw-time'?'time':'adjustment';
     show('pay-withdraw',id,'Withdraw '+(type==='time'?'verified time':'proposed adjustment'),form('pay-withdraw',staff+hide('id',id)+hide('recordType',type)+
       area('Reason for withdrawal','reason','',500,true),'Withdraw record'));
+  }
+}
+async function jobMileage(id,from){
+  const title='Job mileage · '+id;
+  const back=from==='job'?button('Back to job','detail',id,'link'):'';
+  show('pay-mileage',id,title,'<div class="form"><p role="status">Loading mileage…</p>'+back+'</div>');
+  try{
+    const details=await api('/api/job-mileage?'+new URLSearchParams({job:id}));
+    if(modalKind!=='pay-mileage'||modalId!==id||!modal.open)return;
+    const payee=details.eligibleDrivers.length>1?'<label>Payee<select name="staff" required>'+details.eligibleDrivers.map(id=>
+      '<option value="'+esc(id)+'"'+(details.driver===id?' selected':'')+'>'+esc(name(id))+'</option>').join('')+'</select></label>':
+      '<p><strong>Driver</strong> '+esc(name(details.driver))+'</p>';
+    const gps=details.gpsMiles===null?'No GPS mileage recorded':details.gpsMiles.toFixed(2)+' mi recorded by GPS';
+    const recorded=details.recorded;
+    const latest=recorded?'<p><strong>Saved mileage</strong> '+esc(recorded.miles.toFixed(2))+' mi · '+esc(recorded.by)+' · '+esc(date.format(recorded.confirmedAt))+'</p><p>'+esc(recorded.reason)+'</p>':'';
+    const history=details.history.length>1||(!recorded&&details.history.length)?'<details><summary>Mileage history</summary><ul>'+details.history.slice().reverse().map(entry=>
+      '<li>'+esc(entry.miles.toFixed(2))+' mi · '+esc(name(entry.driver))+' · '+esc(entry.by)+' · '+esc(date.format(entry.confirmedAt))+'<br>'+esc(entry.reason)+'</li>').join('')+'</ul></details>':'';
+    const reassigned=!recorded&&details.history.length?'<p class="muted">The previous mileage was recorded for an earlier assignment. Enter the miles for this assignment.</p>':'';
+    const dayField=details.completed?(details.completedDay?'<p class="muted">Delivered '+esc(details.completedDay)+'</p>':
+      field('Verified delivery date','completedDay','','required type="date" max="'+jobDate()+'"')):'';
+    const miles=recorded?.miles??(details.gpsUsable?details.gpsMiles:null);
+    show('pay-mileage',id,title,form('pay-mileage',hide('job',id)+hide('mileageRevision',details.revision)+hide('returnTo',from)+
+      payee+dayField+'<p class="muted">'+esc(gps)+'</p>'+latest+reassigned+history+
+      field('Delivery miles','miles',miles?.toFixed(2)??'','required type="number" inputmode="decimal" step="0.01" min="0" max="99999.99"')+
+      area('Reason for entering or changing mileage','reason','',500,true)+
+      '<p class="muted">'+(details.completed?'These miles are used for the driver’s pay estimate.':'These miles are used for the driver’s pay estimate once the job is delivered on this assignment.')+'</p>'+back,'Save mileage'));
+    modal.querySelector('[name="completedDay"], [name="miles"]')?.focus();
+  }catch(error){
+    if(error.status===401){showLogin('Your session ended. Sign in again.');return}
+    if(modalKind==='pay-mileage'&&modalId===id&&modal.open)show('pay-mileage',id,title,'<div class="form"><p role="alert">'+esc(error.message)+'</p>'+back+'</div>');
   }
 }
 function resetActivity(){
@@ -777,7 +800,7 @@ function jobDetail(job){
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
   const gps=activelyDriving&&job.step>0&&job.step<3?data.shift?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(canLocate()?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo&&gpsJob!==job.id?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>Start monitoring at the collection address while parked. Keep Relay open for departure warnings.</small>':'<small>Clock on to use collection location monitoring.</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
-  const actions=inOffice()?button('Edit job','edit',job.id,'primary')+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
+  const actions=inOffice()?button('Edit job','edit',job.id,'primary')+button('Record or edit mileage','job-mileage',job.id)+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
   const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
     const url=data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
     return '<a href="'+esc(url)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(url)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
@@ -1292,9 +1315,10 @@ document.addEventListener('click',async event=>{
       }break;
       case 'staff-pay':if(owner()&&person(id)){payStaff=id;payRecords=null;setPage('pay')}break;
       case 'pay-refresh':await loadPay();break;
+      case 'job-mileage':if(inOffice()&&job)await jobMileage(id,'job');break;
+      case 'pay-mileage':if(owner())await jobMileage(id,'pay');break;
       case 'pay-rate':
       case 'pay-time':
-      case 'pay-mileage':
       case 'pay-adjustment':
       case 'pay-withdraw-time':
       case 'pay-withdraw-adjustment':if(owner())payForm(action,id);break;
@@ -1433,6 +1457,14 @@ document.addEventListener('submit',async event=>{
       values.data=await fileURL(file);delete values.image;
     }
     if(kind==='report-incident'&&data.shift&&incidentFix&&Date.now()-incidentFix.at<120000)values.fix=incidentFix.point;
+    if(kind==='pay-mileage'){
+      const {returnTo,...record}=values;
+      await act(kind,record);
+      if(returnTo==='job'){
+        if(modalKind==='pay-mileage'&&modalId===record.job&&modal.open)await jobMileage(record.job,'job');
+      }else{closeModal();await loadPay()}
+      notify('Mileage saved.');return;
+    }
     await act(kind,values);
     if(kind.startsWith('pay-')){closeModal();await loadPay();notify('Pay record saved.');return}
     if(['photo','check','step'].includes(kind)){
