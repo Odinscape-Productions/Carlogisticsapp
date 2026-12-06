@@ -1,4 +1,4 @@
-import { logEvent, requireThat, text } from './domain.js';
+import { allowedJob, logEvent, office, requireThat, text } from './domain.js';
 
 const payDateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short'});
 const payOffsetFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',timeZoneName:'longOffset'});
@@ -46,15 +46,56 @@ function jobCompletion(record){
 function possibleDrivers(job){
   return new Set([job.driver,jobCompletion(job).driver,...(job.assignments||[]).map(entry=>entry.driver),...(job.trip?.points||[]).map(point=>point.driverId)].filter(Boolean));
 }
-function distanceRecord(state,job){
-  const confirmed=state.payMileage?.[job.id]?.at(-1);
-  if(confirmed)return {...confirmed,at:jobCompletion(job).at||payMidnight(confirmed.completedDay),source:'Confirmed mileage'};
+const mileageHistory=(state,job)=>state.payMileage?.[job.id]||[];
+const assignmentCount=job=>job.assignments?.length||0;
+const mileageRevision=(state,job)=>[job.step,assignmentCount(job),mileageHistory(state,job).length].join(':');
+function currentMileage(state,job){
+  const entry=mileageHistory(state,job).at(-1);
+  if(!entry||entry.completedDay)return entry;
+  if(entry.driver===jobCompletion(job).driver&&entry.assignmentCount===assignmentCount(job))return entry;
+}
+function gpsDistance(state,job){
   const trip=job.trip,completion=jobCompletion(job);
   const reassigned=trip&&((job.assignments||[]).some(item=>item.at>=trip.startedAt&&item.driver!==completion.driver)||
     trip.points.some(point=>point.driverId&&point.driverId!==completion.driver));
   const uncertain=(state.workFlags||[]).some(flag=>flag.jobId===job.id&&/mileage record incomplete|without a route record|collected recorded while clocked off|location sharing unavailable/i.test(flag.kind));
   const usable=completion.at&&trip?.points.length>=2&&!trip.gaps&&!reassigned&&!uncertain&&Number.isFinite(trip.metres)&&trip.metres>0;
   return {...completion,miles:usable?trip.metres/metresPerMile:null,source:usable?'Recorded GPS':'Mileage needs review'};
+}
+function distanceRecord(state,job){
+  const recorded=currentMileage(state,job),completedAt=jobCompletion(job).at;
+  if(recorded&&(completedAt||recorded.completedDay))return {...recorded,at:completedAt||payMidnight(recorded.completedDay),source:'Confirmed mileage'};
+  return gpsDistance(state,job);
+}
+export function jobMileageView(state,actor,id){
+  requireThat(office(actor),'Office or owner access required.',403);
+  const job=allowedJob(state,actor,id),recorded=currentMileage(state,job),completion=jobCompletion(job);
+  const completed=job.step===4,trip=job.trip;
+  const gpsMiles=trip?.points?.length>=2&&Number.isFinite(trip.metres)?trip.metres/metresPerMile:null;
+  const completedDay=completed?(completion.at?payDay(completion.at):recorded?.completedDay??null):null;
+  return {completed,completedDay,driver:recorded?.driver||completion.driver,gpsMiles,
+    gpsUsable:completed&&gpsDistance(state,job).miles!==null,recorded:recorded||null,revision:mileageRevision(state,job),
+    eligibleDrivers:actor.role==='owner'&&completed?[...possibleDrivers(job)]:[],history:mileageHistory(state,job)};
+}
+
+function recordJobMileage(state,actor,input,now){
+  const details=jobMileageView(state,actor,input.job);
+  const job=allowedJob(state,actor,input.job);
+  requireThat(input.mileageRevision===undefined||input.mileageRevision===details.revision,'This job or its mileage changed. Reopen mileage and check the latest record.',409);
+  const driver=input.staff||details.driver;
+  if(actor.role==='owner'&&details.completed){
+    requireThat(details.eligibleDrivers.includes(driver),'Choose a driver recorded on this completed delivery.',404);
+  }else requireThat(driver===details.driver,'Only the owner can change who is paid for a delivery.',403);
+  requireThat(state.users.some(member=>member.id===driver),'An assigned driver is required to record mileage.',400);
+  const completedDay=details.completed?details.completedDay||payDate(input.completedDay,'Enter the verified completion date.'):null;
+  requireThat(!completedDay||completedDay<=payDay(now),'The completion date cannot be in the future.');
+  const miles=hundredths(input.miles,'the verified miles')/100,reason=text(input.reason,500);
+  requireThat(reason,'Enter the reason for this record.');
+  const by=actor.name;
+  const entries=(state.payMileage??={})[job.id]??=[];
+  entries.push({driver,miles,completedDay,reason,by,confirmedAt:now,assignmentCount:assignmentCount(job)});
+  logEvent(state,actor,details.recorded?'Corrected job mileage':'Recorded job mileage',job.id,now,
+    {targetId:driver,detail:{miles,previousMiles:details.recorded?.miles,reason,completedDay}});
 }
 export function payView(state,member,range={},now=Date.now()){
   const {from,to}=range;
@@ -109,6 +150,7 @@ export function payResponse(state,actor,params,now){
 }
 
 export function applyPayAction(state,actor,input,now){
+  if(input.action==='pay-mileage')return recordJobMileage(state,actor,input,now);
   requireThat(actor.role==='owner','Owner access required.',403);
   const member=payAccount(state,actor,input.staff);
   const by=actor.name;
@@ -130,17 +172,6 @@ export function applyPayAction(state,actor,input,now){
     requireThat(item&&!item.withdrawal,'This pay record is unavailable or already withdrawn.',409);
     item.withdrawal={by,at:now,reason};
     logEvent(state,actor,'Withdrew pay record',item.id,now,{targetId:member.id,detail:{reason}});
-    return;
-  }
-  if(input.action==='pay-mileage'){
-    const job=state.jobs.find(item=>item.id===input.job&&item.step===4);
-    requireThat(job&&possibleDrivers(job).has(member.id),'Choose a driver recorded on this completed delivery.',404);
-    const completedDay=jobCompletion(job).at?payDay(jobCompletion(job).at):payDate(input.completedDay,'Enter the verified completion date.');
-    requireThat(completedDay<=payDay(now),'The completion date cannot be in the future.');
-    const miles=hundredths(input.miles,'the verified miles')/100;
-    const confirmations=(state.payMileage??={})[job.id]??=[];
-    confirmations.push({driver:member.id,miles,completedDay,reason,by,confirmedAt:now});
-    logEvent(state,actor,'Confirmed payable mileage',job.id,now,{targetId:member.id,detail:{miles,reason,completedDay}});
     return;
   }
   if(input.action==='pay-time'){
