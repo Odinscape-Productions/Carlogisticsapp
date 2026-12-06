@@ -51,7 +51,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
   let notificationRequests=0,locationRequests=0,watches=0;
   const registration={showNotification:async(title,options)=>notices.push({title,...options})};
   const client=runInNewContext(previewSource+
-    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,chooseWorkspaceDesign});',{
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,chooseWorkspaceDesign,setPage,dispatchDesk,driverJobs,navigationLink});',{
     document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
     window:{addEventListener(){}},navigator:{
       onLine:true,
@@ -86,6 +86,7 @@ test('the four workspace designs select distinct dashboard layouts on the same d
   for(const label of ['Dispatch','Control Room','Ledger','Field'])assert.match(demo.root.innerHTML,new RegExp('<strong>'+label+'</strong>'));
   demo.client.chooseWorkspaceDesign('ledger');
   await demo.signIn('owner');
+  demo.client.setPage('overview');
   const order=()=>[...demo.root.innerHTML.matchAll(/class="overview-(stats|board|schedule|reviews)"/g)].map(match=>match[1]);
   assert.deepEqual(order(),['stats','schedule','reviews','board']);
   demo.client.chooseWorkspaceDesign('command');
@@ -97,6 +98,28 @@ test('the four workspace designs select distinct dashboard layouts on the same d
   assert.match(demo.root.innerHTML,/class="field-deliveries"/);
   assert.equal(storage.get('relay-device-design'),'field');
   assert.ok(demo.client.jobById('RL-1045'));
+});
+
+test('office and owner start at the dispatch desk, and navigation follows the current vehicle leg',async()=>{
+  const storage=new Map(),office=browser(storage),owner=browser(storage),driver=browser(storage);
+  for(const [session,role] of [[office,'office'],[owner,'owner']]){
+    await session.signIn(role);
+    assert.match(session.root.innerHTML,/<h1>Dispatch desk<\/h1>/);
+    assert.match(session.root.innerHTML,/Live dispatch map|Track RL-1042/);
+    assert.equal((await session.client.api('/api/route/RL-1042')).points.length,4);
+  }
+  await driver.signIn('driver');
+  assert.doesNotMatch(driver.root.innerHTML,/<h1>Dispatch desk<\/h1>/);
+  assert.match(driver.client.driverJobs(),/BMW 320d Touring[\s\S]*Navigate to drop-off with Google Maps[\s\S]*Ford Focus ST/);
+  const link=job=>new URL(driver.client.navigationLink(job).match(/href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  const delivery=link(driver.client.jobById('RL-1042'));
+  assert.equal(delivery.origin,'https://www.google.com');
+  assert.equal(delivery.searchParams.get('dir_action'),'navigate');
+  assert.equal(delivery.searchParams.get('travelmode'),'driving');
+  assert.equal(delivery.searchParams.get('destination'),'Unit 8, Example Motor Centre, Leeds, LS9 0AA');
+  const pickup=link(driver.client.jobById('RL-1045'));
+  assert.equal(pickup.searchParams.get('destination'),'Unit 4, Sample Trade Park, Barnsley, S70 2AA');
+  assert.equal(driver.client.navigationLink({...driver.client.jobById('RL-1045'),step:4}),'');
 });
 
 test('preview asks for permissions, shows local update alerts and keeps GPS coordinates out of browser storage',async()=>{
