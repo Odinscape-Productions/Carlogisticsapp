@@ -3,7 +3,7 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const nav={overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],pay:['£','Pay'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],activity:['≡','Activity'],device:['⚙','Device']};
+const nav={desk:['⌘','Dispatch desk'],overview:['▦','Overview'],jobs:['▤','Jobs'],live:['⌖','Live map'],shifts:['◷','Shifts'],pay:['£','Pay'],updates:['◉','Updates'],attention:['!','Need attention'],board:['▥','Driver board'],vehicles:['◇','Vehicles'],support:['◉','Support'],team:['◎','Staff'],activity:['≡','Activity'],device:['⚙','Device']};
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
 const manage=()=>owner()||data?.user.role==='admin';
@@ -35,7 +35,9 @@ const seen=new Set(),seenJobUpdates=new Set();
 const seenIncidents=new Set(),seenReviews=new Map(),seenReviewQuestions=new Map();
 let activeDriverWarning='',readingReview='';
 let liveTimer=null,liveGeneration=0,liveWrite=null,lastLiveError='',lastSuccessfulLive=0,incidentFix=null;
+let interruptedTracking=false;
 let selectedDriver='',fleetTrip=null;
+let deskFilter='open',deskSearch='';
 let sampleMovement=0;
 const jobDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short'}).format();
 let gpsRevision=0,gpsGeneration=0;
@@ -128,7 +130,7 @@ function showLogin(error=''){
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();seenIncidents.clear();seenReviews.clear();attentionFilter='open';conversation='';pushActive=false;signedInGeneration++;stopGPS();stopLiveTracking();fleetMapView('fit');
   seenReviewQuestions.clear();activeDriverWarning='';readingReview='';
   if(modal.open)closeModal(false);
-  selectedDriver='';fleetTrip=null;
+  selectedDriver='';fleetTrip=null;deskFilter='open';deskSearch='';
   activityFilter=new URLSearchParams();resetActivity();
   payStaff='';payFrom='';payTo='';payRecords=null;payRequest++;
   const preview=typeof globalThis.relayPreview==='function';
@@ -139,7 +141,7 @@ function showLogin(error=''){
     '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
 function render(){
-  const allowed=inOffice()?['overview','attention','live','shifts','pay','jobs','vehicles','board','support','team',...(owner()?['activity']:[]),'device']:['jobs','updates','shifts','pay','support','device'];
+  const allowed=inOffice()?['desk','overview','jobs','live','attention','support','board','vehicles','shifts','pay','team',...(owner()?['activity']:[]),'device']:['jobs','updates','support','shifts','pay','device'];
   if(!allowed.includes(page))page=allowed[0];
   const workspaceClass=inOffice()?'office-app':'driver-app';
   const view=root.querySelector('#page-content');
@@ -179,7 +181,8 @@ function updateReviewCues(){
   const next='<div class="review-bar"><div><strong>'+(unresolved.length?unresolved.length+' unresolved '+(unresolved.length===1?'review':'reviews'):'No unresolved reviews')+'</strong>'+
     (escalated?pill(escalated+' escalated','amber'):'')+(incidents?pill(incidents+' '+(incidents===1?'incident':'incidents'),'amber'):'')+'</div>'+
     (page!=='attention'?button('Open review queue','review-open','','link'):'')+'</div>';
-  if(bar&&bar.innerHTML!==next)bar.innerHTML=next;
+  const banner=page==='desk'?'':next;
+  if(bar&&bar.innerHTML!==banner)bar.innerHTML=banner;
 }
 function updateCues(){
   updateReviewCues();
@@ -219,13 +222,14 @@ function permissionSetup(){
     (alerts?button('Allow notifications','notifications'):'')+(location?button('Allow location','location-permission'):'')+
     button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
-function pageContent(){return ({overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
+function pageContent(){return ({desk:dispatchDesk,overview,attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,board:boardPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
   root.querySelector('h1')?.focus();
   if(page==='activity')loadActivity();
   if(page==='pay')loadPay();
+  if(fleetPageOpen())refreshTrip();
 }
 function overview(){
   const active=data.jobs.filter(job=>job.step<4),issues=openReviews();
@@ -237,6 +241,39 @@ function overview(){
   const orders={dispatch:['stats','board','reviews','schedule'],command:['stats','board','schedule','reviews'],ledger:['stats','schedule','reviews','board'],field:['stats','reviews','schedule','board']};
   return intro('Dispatch overview','Vehicle movements, driver updates and handovers.',button('+ New job','edit','','primary'))+
     '<div class="overview-layout">'+orders[workspaceDesign].map(key=>'<div class="overview-'+key+'">'+sections[key]+'</div>').join('')+'</div>';
+}
+const compareJobSchedule=(a,b)=>(a.workDate||'').localeCompare(b.workDate||'')||a.due.localeCompare(b.due);
+const driverWorkOrder=(a,b)=>Number(b.step>0)-Number(a.step>0)||compareJobSchedule(a,b)||b.step-a.step;
+const deskFilters=[['open','Open'],['transit','In transit'],['delivered','Delivered'],['all','All']];
+const deskMatches={open:job=>job.step<4,transit:job=>job.step===3,delivered:job=>job.step===4,all:()=>true};
+function deskCounts(){
+  const totals=[['Open deliveries',data.jobs.filter(deskMatches.open).length,'desk-filter','open'],
+    ['In transit',data.jobs.filter(deskMatches.transit).length,'desk-filter','transit'],
+    ['Drivers sharing',Object.values(data.livePositions||{}).filter(fix=>fix.fresh).length,'page','live'],
+    ['Open reviews',openReviews().length,'review-open','']];
+  return totals.map(([label,count,action,id])=>'<button type="button" class="card desk-metric" data-action="'+action+'" data-id="'+id+'"><strong>'+count+'</strong><span>'+label+'</span></button>').join('');
+}
+function deskJobs(){
+  const display=data.jobs.filter(job=>deskMatches[deskFilter](job)&&jobMatches(job,deskSearch)).sort(compareJobSchedule);
+  return display.map(job=>'<li class="desk-job'+(fleetTrip?.id===job.id?' desk-job-selected':'')+'"><div class="desk-job-title"><strong>'+esc(job.car)+'</strong>'+status(job)+'</div><small>'+esc(job.plate+' · '+job.id)+'</small>'+
+    '<p>'+esc(job.from+' → '+job.to)+'</p><small>'+esc(name(job.driver)+(job.workDate?' · '+job.workDate:'')+' · Due '+job.due)+'</small><div class="desk-job-actions">'+
+    button('Track '+job.id,'desk-track',job.id,'soft')+button('Open '+job.id,'detail',job.id,'link')+'</div></li>').join('')||'<li class="empty">No matching deliveries.</li>';
+}
+function deskReviews(){
+  const priority=item=>item.type==='incident'?2:item.escalation?1:0;
+  const reviews=openReviews().sort((a,b)=>priority(b)-priority(a)||(b.at||0)-(a.at||0));
+  return reviews.slice(0,5).map(item=>'<li class="desk-review">'+pill(item.type==='incident'?'Driver incident':item.escalation?'Escalated':reviewTypes[item.type],item.type==='incident'||item.escalation?'amber':'')+
+    '<h3>'+esc(item.title)+'</h3><small>'+esc([item.staffId?name(item.staffId):'',item.jobId].filter(Boolean).join(' · '))+'</small>'+button('Open review','open-review',item.id,'link')+'</li>').join('')||'<li class="empty">No open reviews.</li>';
+}
+function dispatchDesk(){
+  const controls='<label class="desk-search">Search deliveries<input id="desk-search" type="search" value="'+esc(deskSearch)+'" placeholder="Vehicle, reg, client or driver"></label>'+
+    '<div class="desk-filters" role="group" aria-label="Delivery status">'+deskFilters.map(([key,label])=>'<button type="button" class="soft" data-action="desk-filter" data-id="'+key+'" aria-pressed="'+(deskFilter===key)+'">'+label+'</button>').join('')+'</div>';
+  const jobs=panel('Deliveries',button('All jobs','page','jobs','link'),controls+'<ul id="desk-jobs" class="desk-list">'+deskJobs()+'</ul>','desk-queue');
+  const reviews=panel('Needs attention',button('Review queue','review-open','','link'),'<ul id="desk-reviews" class="desk-list">'+deskReviews()+'</ul>');
+  return '<div class="desk"><header class="desk-header"><div><div class="label">'+esc(greeting)+'</div><h1>Dispatch desk</h1></div><div class="actions">'+
+    button('Driver board','page','board','link')+button('Support inbox','page','support')+button('+ New job','edit','','primary')+'</div></header>'+
+    '<div id="desk-counts" class="desk-metrics">'+deskCounts()+'</div><div class="desk-grid">'+jobs+'<div class="desk-map">'+fleetMapPanel(true)+'</div><div class="desk-side">'+
+    reviews+'<div id="fleet-drivers">'+fleetDrivers(true)+'</div></div></div></div>';
 }
 const hasAttention=job=>Boolean(job.issue||job.warning);
 const newestAttention=job=>job.attentionHistory?.at(-1);
@@ -370,9 +407,49 @@ function undoForm(job){
 function jobTable(list){
   return '<div class="tablewrap" tabindex="0" role="region" aria-label="Delivery schedule"><table><thead><tr>'+['Vehicle','Route','Driver','Due','Status','Details'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+[...list].sort((a,b)=>a.due.localeCompare(b.due)).map(job=>'<tr><td><strong>'+esc(job.car)+'</strong><small>'+esc(job.plate)+' · '+esc(job.id)+'</small></td><td>'+esc(job.from)+' → '+esc(job.to)+'</td><td>'+esc(name(job.driver))+'</td><td><strong>'+esc(job.due)+'</strong></td><td>'+status(job)+'</td><td>'+button('Open '+job.id,'detail',job.id,'link')+'</td></tr>').join('')+'</tbody></table>'+(!list.length?'<p class="empty">No matching jobs.</p>':'')+'</div>';
 }
-function matches(job){return [job.plate,job.car,job.id,job.client,job.from,job.to,name(job.driver)].some(value=>String(value||'').toLowerCase().includes(query.toLowerCase().trim()))}
+function jobMatches(job,value){
+  const searchText=value.toLowerCase().trim();
+  return [job.plate,job.car,job.id,job.client,job.from,job.to,name(job.driver)].some(field=>String(field||'').toLowerCase().includes(searchText));
+}
+const matches=job=>jobMatches(job,query);
+function googleDirections(destination,origin=''){
+  const params=new URLSearchParams({api:'1',destination:destination.replace(/\s*\n\s*/g,', '),travelmode:'driving'});
+  if(origin)params.set('origin',origin.replace(/\s*\n\s*/g,', '));
+  else params.set('dir_action','navigate');
+  return 'https://www.google.com/maps/dir/?'+params;
+}
+function nextStop(job){
+  const delivery=job.step>=2;
+  return {label:delivery?'Drop-off':'Collection',address:delivery?job.deliveryAddress:job.collectionAddress,
+    town:delivery?job.to:job.from,time:delivery?job.due:job.pick};
+}
+function navigationLink(job){
+  if(job.step===4)return '';
+  const stop=nextStop(job),destination=stop.address||stop.town;
+  const label=(stop.address?'Navigate to ':'Directions to ')+stop.label.toLowerCase()+' with Google Maps';
+  return destination?'<a class="primary action-link" href="'+esc(googleDirections(destination))+'" target="_blank" rel="noopener noreferrer">'+esc(label)+'</a>':'';
+}
+const nextDriverAction=job=>['Start collection','Mark collected','Start delivery','Mark delivered'][job.step];
+function driverJobs(){
+  const active=data.jobs.filter(job=>job.step<4).sort(driverWorkOrder),job=active[0];
+  const completed=data.jobs.filter(job=>job.step===4).sort((a,b)=>compareJobSchedule(b,a));
+  const row=item=>'<li class="driver-job-row"><div><h3>'+esc(item.car)+'</h3><p>'+esc(item.plate+' · '+item.from+' → '+item.to)+'</p><small>'+esc((item.workDate?item.workDate+' · ':'')+'Due '+item.due)+'</small></div><div>'+status(item)+button('Open '+item.id,'detail',item.id,'link')+'</div></li>';
+  const history=completed.length?'<details class="panel driver-completed"><summary>Completed deliveries ('+completed.length+')</summary><ul>'+completed.map(row).join('')+'</ul></details>':'';
+  if(!job)return '<div class="panel driver-current"><p class="empty">No deliveries are waiting for you.</p></div>'+history;
+  const stop=nextStop(job);
+  return '<article id="driver-current" class="panel driver-current"><header><div><small>'+(job.step?'Current delivery':'Next delivery')+' · '+esc(job.id)+'</small><h2>'+esc(job.car)+'</h2><p>'+esc(job.plate)+'</p></div>'+status(job)+'</header>'+
+    '<div class="driver-stop"><div><strong>'+esc(stop.label)+'</strong><address>'+esc(stop.address||stop.town)+'</address></div><div><small>'+esc((job.workDate?job.workDate+' · ':'')+(job.step>=2?'Deliver by':'Collect at'))+'</small><strong class="driver-stop-time">'+esc(stop.time)+'</strong></div></div>'+
+    (!stop.address?'<p class="muted">Only the town is recorded. Confirm the full address with dispatch before setting off.</p>':'')+
+    (job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+'</p>':'')+
+    '<div class="driver-next-actions">'+navigationLink(job)+button(nextDriverAction(job),'step',job.id,'soft')+'</div>'+
+    '<small>Open directions while parked. Relay location updates may pause while Maps is in front.</small><div class="actions driver-job-tools">'+
+    button('Handover photo','driver-photo',job.id,'link')+button('Job details','detail',job.id,'link')+button('Message dispatch'+(incoming(job).length?' · '+incoming(job).length+' unread':''),'thread',job.id,'link')+'</div></article>'+
+    (active.length>1?'<section class="panel driver-upcoming"><div class="panelhead"><h2>Other assigned deliveries</h2></div><ul>'+active.slice(1).map(row).join('')+'</ul></section>':'')+
+    history;
+}
 function jobsPage(){
-  if(!inOffice())return intro('My deliveries','Assigned vehicles in delivery deadline order.')+driverSafety()+'<div class="jobs">'+([...data.jobs].sort((a,b)=>a.due.localeCompare(b.due)).map(job=>'<article class="card jobcard">'+status(job)+(job.warning?' '+pill('Pickup needs attention','amber'):'')+'<h2>'+esc(job.car)+'</h2><p><strong>'+esc(job.plate)+'</strong> · '+esc(job.id)+'</p><p>'+esc(job.from)+' → '+esc(job.to)+'</p><p>Collect '+esc(job.pick)+' · <strong>Deliver by '+esc(job.due)+'</strong></p><div class="actions">'+button('Open job','detail',job.id,'primary')+button('Job support'+(incoming(job).length?' · '+incoming(job).length+' unread':''),'thread',job.id)+'</div></article>').join('')||'<p class="empty">No jobs assigned.</p>')+'</div>';
+  if(!inOffice())return '<div class="driver-dispatch"><header class="driver-page-title"><h1>My deliveries</h1>'+pill(data.shift?'On shift':'Off shift',data.shift?'green':'')+'</header>'+driverSafety()+
+    '<div class="driver-jobs">'+driverJobs()+'</div></div>';
   return intro('Delivery jobs','Assign drivers, check deadlines and review handovers.',button('+ New job','edit','','primary'))+panel('All jobs',search('Search jobs'),'<div id="search-results">'+jobTable(data.jobs.filter(matches))+'</div>');
 }
 function driverSafety(){
@@ -396,14 +473,15 @@ function liveDescription(fix){
   return fix?(fix.fresh?'Live':'Last known')+' · '+when.format(fix.at)+' · ±'+fix.accuracy+' m':'Location unavailable';
 }
 function fleetPoints(){
-  const points=Object.entries(data.livePositions||{}).map(([id,fix])=>({...fix,key:id,label:name(id)}));
+  const points=Object.entries(data.livePositions||{}).map(([id,fix])=>({...fix,key:id,label:name(id),selected:selectedDriver===id}));
   for(const incident of data.incidents||[]){
     if(incident.status!=='resolved'&&incident.fix)points.push({...incident.fix,key:incident.id,label:name(incident.driver),urgent:true});
   }
   return points;
 }
+const fleetPageOpen=()=>page==='desk'||page==='live';
 function redrawFleet(){
-  if(page!=='live'||!data||!inOffice())return;
+  if(!fleetPageOpen()||!data||!inOffice())return;
   const canvas=root.querySelector('#fleet-map');
   bindFleetMap(canvas,redrawFleet);
   drawFleetMap(canvas,fleetPoints(),fleetTrip?.points||[]);
@@ -437,19 +515,35 @@ function fleetPage(){
       (item.fix&&item.status!=='resolved'?button('Show on map','map-focus',item.id,'link')+button('Copy GPS fix','copy-incident-fix',item.id,'link'):'')+
       (item.status==='open'?button('Acknowledge','incident-ack',item.id,'primary'):item.status==='acknowledged'?button('Resolve report','incident-resolve',item.id):'')+'</div></article>';
   }).join('');
-  const drivers=data.people.filter(person=>person.role==='driver'&&person.active).map(person=>{
+  return intro('Live driver map',data.previewOnly?'Fictional positions for testing dispatch and incident reports.':'Locations refresh as drivers share them. Check the timestamp before using a fix.')+
+    '<div id="fleet-incidents">'+panel('Driver incident reports',openCount?pill(openCount+' new','amber'):'','<div class="panelbody">'+(incidentCards||'<p class="empty">No incident reports.</p>')+'</div>')+'</div>'+
+    '<div class="split fleet-layout">'+fleetMapPanel(false)+'<div id="fleet-drivers">'+fleetDrivers(false)+'</div></div>';
+}
+function fleetDrivers(compact){
+  const drivers=data.people.filter(person=>person.role==='driver'&&person.active).sort((a,b)=>Number(b.clockedOn)-Number(a.clockedOn)||a.name.localeCompare(b.name)).map(person=>{
     const fix=data.livePositions?.[person.id];
     return '<li class="event"><div><button class="link" type="button" data-action="select-driver" data-id="'+esc(person.id)+'" aria-pressed="'+(selectedDriver===person.id)+'">'+esc(person.name)+'</button><small>'+esc(liveDescription(fix))+'</small></div>'+pill(person.clockedOn?'On shift':'Off shift',person.clockedOn?'green':'')+'</li>';
   }).join('');
-  const selected=person(selectedDriver),selectedFix=data.livePositions?.[selectedDriver];
-  const selection=selected?'<div class="callout"><strong>'+esc(selected.name)+'</strong><p>'+esc(selectedFix?liveDescription(selectedFix):'No recent location was shared.')+'</p></div>':'';
-  const controls='<div class="actions map-controls">'+[['Fit drivers','fit'],['Zoom in','in'],['Zoom out','out'],['North','north'],['South','south'],['West','west'],['East','east']].map(([label,action])=>button(label,'map-view',action)).join('')+'</div>';
-  const routeJob=fleetTrip&&jobById(fleetTrip.id);
-  const routeInfo='<div id="fleet-route-summary">'+(routeJob?'<div class="map-footer"><strong>'+esc(routeJob.id)+' · '+esc(mileage(routeJob.trip))+'</strong>'+button('Clear route','clear-route','','link')+'</div>':'')+'</div>';
-  const map=panel('Driver locations','', routeInfo+'<canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan and plus and minus zoom."></canvas><div class="map-footer"><small>Green: live · Grey: last known · Red: incident · Blue: delivery route</small><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>'+controls);
-  return intro('Live driver map',data.previewOnly?'Fictional positions for testing dispatch and incident reports.':'Locations refresh as drivers share them. Check the timestamp before using a fix.')+
-    '<div id="fleet-incidents">'+panel('Driver incident reports',openCount?pill(openCount+' new','amber'):'','<div class="panelbody">'+(incidentCards||'<p class="empty">No incident reports.</p>')+'</div>')+'</div>'+
-    '<div class="split fleet-layout">'+map+'<div id="fleet-drivers">'+panel('Drivers','','<div class="panelbody">'+selection+'</div><ul class="panelbody fleet-list">'+(drivers||'<li class="empty">No active drivers.</li>')+'</ul>')+'</div></div>';
+  return panel('Drivers',compact?button('Full map','page','live','link'):'','<ul class="panelbody fleet-list">'+(drivers||'<li class="empty">No active drivers.</li>')+'</ul>');
+}
+function fleetRouteSummary(){
+  const job=fleetTrip&&jobById(fleetTrip.id),driver=person(selectedDriver),fix=data.livePositions?.[selectedDriver];
+  if(!driver&&!job)return '<div class="map-selection"><p>Choose a delivery or driver to see their location and recorded route.</p></div>';
+  const trip=job?.trip,jobLocation=job?.location?'<small>Last town reported '+esc(job.location)+'</small>':'';
+  const routeStatus=trip?.pointCount?mileage(trip)+(trip.endedAt?' · Completed route':' · Route so far'):
+    job?.step>=2?'No route points received':'Delivery route starts at collection';
+  const maps=job?.collectionAddress&&job.deliveryAddress?'<a class="link action-link" href="'+esc(googleDirections(job.deliveryAddress,job.collectionAddress))+'" target="_blank" rel="noopener noreferrer">Plan in Google Maps</a>':'';
+  return '<div class="map-selection"><div><strong>'+esc(job?job.car+' · '+job.id:driver.name)+'</strong><small>'+esc((job?name(job.driver)+' · ':'')+liveDescription(fix))+'</small>'+
+    (job?'<small>'+esc(job.from+' → '+job.to+' · '+routeStatus)+'</small>'+jobLocation:'')+'</div><div class="actions">'+
+    (job?button('Job details','detail',job.id,'link')+maps:'')+button('Show fleet','clear-route','','link')+'</div></div>';
+}
+function fleetMapPanel(compact){
+  const tools=[['Fit map','fit'],['Zoom in','in'],['Zoom out','out'],...(!compact?[['North','north'],['South','south'],['West','west'],['East','east']]:[])];
+  const legend='<div class="fleet-legend"><span class="legend-live">Live</span><span class="legend-last">Last known</span><span class="legend-route">Recorded route</span><span class="legend-incident">Incident</span></div>';
+  return panel(compact?'Live dispatch map':'Driver locations','', '<div id="fleet-route-summary">'+fleetRouteSummary()+'</div>'+
+    '<canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan, plus and minus zoom."></canvas>'+
+    '<div class="map-footer">'+legend+'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div>'+
+    '<div class="actions map-controls">'+tools.map(([label,key])=>button(label,'map-view',key)).join('')+'</div>','fleet-panel');
 }
 function reportIncident(){
   const open=(data.incidents||[]).find(item=>item.status!=='resolved');
@@ -793,6 +887,9 @@ function routeSummary(job){
     esc(trip.gaps?trip.gaps+' reporting '+(trip.gaps===1?'gap':'gaps'):trip.endedAt?'Completed delivery':'Collection logged · updates while sharing')+'</small></div>'+
     (inOffice()&&trip.pointCount?'<div class="actions">'+button('View delivery route','view-trip',job.id,'link')+'</div>':'')+'</div>';
 }
+function handoverPhotoForm(job){
+  return form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo');
+}
 function jobDetail(job){
   const missing=new Set(job.outstanding);
   const activelyDriving=!inOffice()&&job.step<4;
@@ -800,12 +897,12 @@ function jobDetail(job){
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
   const gps=activelyDriving&&job.step>0&&job.step<3?data.shift?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(canLocate()?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo&&gpsJob!==job.id?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>Start monitoring at the collection address while parked. Keep Relay open for departure warnings.</small>':'<small>Clock on to use collection location monitoring.</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
-  const actions=inOffice()?button('Edit job','edit',job.id,'primary')+button('Record or edit mileage','job-mileage',job.id)+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?button(['Start collection','Mark collected','Start delivery','Mark delivered'][job.step],'step',job.id,'primary')+button('Parked check-in','check',job.id):'';
+  const actions=inOffice()?button('Edit job','edit',job.id,'primary')+button('Record or edit mileage','job-mileage',job.id)+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:activelyDriving?navigationLink(job)+button(nextDriverAction(job),'step',job.id)+button('Parked check-in','check',job.id):'';
   const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
     const url=data.previewOnly&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'/api/photo/'+encodeURIComponent(photo.id);
     return '<a href="'+esc(url)+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(url)+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
   }).join('')+'</div>':'<small>No handover photos yet.</small>';
-  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+routeSummary(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo'):'')+'</div>');
+  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+routeSummary(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job support','thread',job.id)+'</div>'+pickup+gps+'<h3>Handover photos</h3>'+photos+(!inOffice()?handoverPhotoForm(job):'')+'</div>');
 }
 function vehicle(job){
   const history=data.jobs.filter(item=>item.plate.toUpperCase().replace(/\s/g,'')===job.plate.toUpperCase().replace(/\s/g,''));
@@ -970,7 +1067,7 @@ async function getDeviceFix(timeout){
 function stopLiveTracking(){
   liveGeneration++;
   if(liveTimer!==null)clearInterval(liveTimer);
-  liveTimer=null;lastLiveError='';lastSuccessfulLive=0;
+  liveTimer=null;lastLiveError='';lastSuccessfulLive=0;interruptedTracking=false;
 }
 async function publishLiveFix(){
   if(!data?.shift||liveTimer===null||document.hidden||liveWrite)return;
@@ -978,8 +1075,11 @@ async function publishLiveFix(){
   const task=(async()=>{
     const fix=data.previewOnly?{lat:53.521,lon:-1.132+Math.min(sampleMovement++,12)*0.002,accuracy:24}:await getDeviceFix(12000);
     if(generation!==liveGeneration||liveTimer===null||document.hidden)return;
-    await api('/api/action',{action:'live-position',tab,fix});
-    if(generation!==liveGeneration)return;
+    const resumed=interruptedTracking;
+    interruptedTracking=false;
+    try{await api('/api/action',{action:'live-position',tab,fix,resumed})}
+    catch(error){if(generation===liveGeneration&&resumed)interruptedTracking=true;throw error}
+    if(generation!==liveGeneration||document.hidden)return;
     lastSuccessfulLive=Date.now();
     lastLiveError='';
   })();
@@ -1015,21 +1115,25 @@ async function toggleLiveSharing(){
   render();
   await publishLiveFix();
 }
-async function viewTrip(id){
-  const job=jobById(id);
-  if(!job?.trip)return;
-  const result=await api('/api/route/'+encodeURIComponent(id));
-  fleetTrip={id,points:result.points};
-  selectedDriver='';fleetMapView('fit');setPage('live');
+function trackJob(job){
+  selectedDriver=job.driver;
+  fleetTrip={id:job.id,points:[],loading:false};
+  const fix=data.livePositions?.[selectedDriver];
+  if(!job.trip?.pointCount&&fix)fleetMapView('focus',fix);
+  else fleetMapView('fit');
+  return refreshTrip();
 }
 async function refreshTrip(){
-  if(page!=='live'||!fleetTrip)return;
+  if(!fleetPageOpen()||!fleetTrip||fleetTrip.loading)return;
   const selected=fleetTrip,job=jobById(selected.id);
   if(!job?.trip||job.trip.pointCount===selected.points.length)return;
+  selected.loading=true;
   try{
     const current=await api('/api/route/'+encodeURIComponent(selected.id));
-    if(fleetTrip===selected){selected.points=current.points;redrawFleet()}
-  }catch{}
+    if(fleetTrip!==selected)return;
+    if(!selected.points.length&&current.points.length)fleetMapView('fit');
+    selected.points=current.points;redrawFleet();
+  }catch{}finally{selected.loading=false}
 }
 async function installRelay(){
   if(!installEvent){notify('In Chrome on Android, open the menu and choose Install app or Add to Home screen.');return}
@@ -1092,6 +1196,21 @@ function setThread(job){
   if(log)log.scrollTop=log.scrollHeight;
   if(innerWidth<=750)root.querySelector('.inbox-thread')?.scrollIntoView({block:'start'});
 }
+function updateFleetPanels(){
+  const view=root.querySelector('#page-content'),focused=document.activeElement;
+  const next=document.createElement('template');
+  next.innerHTML=page==='desk'?dispatchDesk():fleetPage();
+  const sections=['#fleet-drivers','#fleet-route-summary',...(page==='desk'?['#desk-counts','#desk-jobs','#desk-reviews']:['#fleet-incidents'])];
+  for(const selector of sections){
+    const node=view.querySelector(selector),replacement=next.content.querySelector(selector);
+    if(!node||!replacement||node.innerHTML===replacement.innerHTML)continue;
+    const active=node.contains(focused)?focused.dataset:null;
+    node.innerHTML=replacement.innerHTML;
+    if(active)Array.from(node.querySelectorAll('button')).find(item=>item.dataset.action===active.action&&item.dataset.id===active.id)?.focus({preventScroll:true});
+  }
+  for(const item of view.querySelectorAll('.desk-filters button'))item.setAttribute('aria-pressed',String(item.dataset.id===deskFilter));
+  redrawFleet();
+}
 function updateView(force){
   const focused=document.activeElement;
   if(force||!root.querySelector('#page-content')){render();return}
@@ -1118,17 +1237,7 @@ function updateView(force){
     return;
   }
   if(page==='activity'&&owner()){syncActivityFilters();return}
-  if(page==='live'){
-    redrawFleet();
-    const view=root.querySelector('#page-content');
-    const next=document.createElement('template');
-    next.innerHTML=fleetPage();
-    for(const selector of ['#fleet-incidents','#fleet-drivers','#fleet-route-summary']){
-      const node=view.querySelector(selector),replacement=next.content.querySelector(selector);
-      if(node&&replacement&&node.innerHTML!==replacement.innerHTML)node.innerHTML=replacement.innerHTML;
-    }
-    return;
-  }
+  if(fleetPageOpen()){updateFleetPanels();return}
   if(focused?.matches('input,select,textarea')&&root.contains(focused)){
     if(page==='support'&&conversation){
       const log=root.querySelector('#message-log'),job=jobById(conversation);
@@ -1143,7 +1252,11 @@ function updateView(force){
   }
   if(focused?.matches('button,a')&&root.contains(focused))return;
   const view=root.querySelector('#page-content'),html=pageContent();
-  if(view.innerHTML!==html)view.innerHTML=html;
+  if(view.innerHTML!==html){
+    const expanded=Boolean(view.querySelector('.driver-completed[open]'));
+    view.innerHTML=html;
+    if(expanded)view.querySelector('.driver-completed')?.setAttribute('open','');
+  }
 }
 function announceReviews(initial){
   if(!inOffice())return false;
@@ -1214,7 +1327,7 @@ async function refresh(force=false){
     const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
     if(gpsJob&&(!watchJob||watchJob.step>=3||(watchJob.collectionRevision||0)!==gpsRevision))stopGPS();
     if(!snapshot.shift&&(liveTimer!==null||gpsJob)){stopLiveTracking();stopGPS()}
-    if(initial){page=notificationScreens.includes(initialScreen)?initialScreen:officeSnapshot?'overview':'jobs';firstSnapshot=false}
+    if(initial){page=notificationScreens.includes(initialScreen)?initialScreen:officeSnapshot?'desk':'jobs';firstSnapshot=false}
     data=snapshot;
     networkOnline=true;
     newMessages.forEach(message=>seen.add(message.id));
@@ -1343,6 +1456,7 @@ document.addEventListener('click',async event=>{
       case 'download-staff':if(owner()&&data.previewOnly)await downloadPreviewStaff(id,target.dataset.format);break;
       case 'close':closeModal();break;
       case 'detail':if(job)jobDetail(job);break;
+      case 'driver-photo':if(!inOffice()&&job)show('driver-photo',id,'Handover photo · '+job.id,handoverPhotoForm(job));break;
       case 'vehicle':if(job)vehicle(job);break;
       case 'edit':edit(job);break;
       case 'thread':if(job)setThread(job);break;
@@ -1375,15 +1489,24 @@ document.addEventListener('click',async event=>{
       }break;
       case 'incident-resolve':if(inOffice())resolveIncident(id);break;
       case 'map-view':if(inOffice()){fleetMapView(id);redrawFleet()}break;
-      case 'select-driver':if(inOffice()){
-        selectedDriver=id;fleetTrip=null;
-        const fix=data.livePositions?.[id];
-        if(fix)fleetMapView('focus',fix);
-        render();
-        root.querySelector('[data-action="select-driver"][aria-pressed="true"]')?.focus();
+      case 'desk-filter':if(inOffice()&&page==='desk'&&Object.hasOwn(deskMatches,id)){deskFilter=id;updateFleetPanels()}break;
+      case 'desk-track':if(inOffice()&&job&&page==='desk'){
+        const pending=trackJob(job);
+        updateFleetPanels();
+        if(innerWidth<960)root.querySelector('#fleet-route-summary')?.scrollIntoView({block:'start'});
+        await pending;
       }break;
-      case 'view-trip':if(inOffice())await viewTrip(id);break;
-      case 'clear-route':if(inOffice()){fleetTrip=null;fleetMapView('fit');render()}break;
+      case 'select-driver':if(inOffice()){
+        const next=data.jobs.filter(job=>job.driver===id&&job.step<4).sort(driverWorkOrder)[0];
+        if(next){const pending=trackJob(next);updateFleetPanels();await pending}
+        else{
+          selectedDriver=id;fleetTrip=null;
+          const fix=data.livePositions?.[id];
+          fleetMapView(fix?'focus':'fit',fix);updateFleetPanels();
+        }
+      }break;
+      case 'view-trip':if(inOffice()&&job){trackJob(job);setPage('live')}break;
+      case 'clear-route':if(inOffice()){selectedDriver='';fleetTrip=null;fleetMapView('fit');updateFleetPanels();root.querySelector('#fleet-map')?.focus({preventScroll:true})}break;
       case 'map-focus':if(inOffice()){
         fleetMapView('focus',fleetPoints().find(point=>point.key===id));redrawFleet();
         root.querySelector('#fleet-map')?.scrollIntoView({block:'nearest'});
@@ -1493,6 +1616,10 @@ document.addEventListener('submit',async event=>{
   finally{submit.disabled=false}
 });
 root.addEventListener('input',event=>{
+  if(event.target.id==='desk-search'){
+    deskSearch=event.target.value;
+    root.querySelector('#desk-jobs').innerHTML=deskJobs();return;
+  }
   if(event.target.id!=='search')return;
   query=event.target.value;
   root.querySelector('#search-results').innerHTML=page==='vehicles'?vehicleRows():jobTable(data.jobs.filter(matches));
@@ -1512,7 +1639,9 @@ root.addEventListener('change',event=>{
 });
 for(const type of ['pointerdown','keydown','wheel'])document.addEventListener(type,()=>touch(),{passive:true});
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&data){touch(true);refresh(true);publishLiveFix()}
+  if(document.hidden){
+    if(liveTimer!==null)interruptedTracking=true;
+  }else if(data){touch(true);refresh(true);publishLiveFix()}
 });
 window.addEventListener('focus',()=>{if(data){touch();updatePermissionView();refresh()}});
 window.addEventListener('storage',event=>{
