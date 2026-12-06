@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
-const reportModules=['pay','activity','staff-report'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
+const reportModules=['pay','activity','staff-report','walkthrough','booking'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
 const map=read('../public/fleet-map.js').replace(/^export /gm,'');
 const previewSource='{\n'+domain+'\n'+reportModules+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
@@ -51,7 +51,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
   let notificationRequests=0,locationRequests=0,watches=0;
   const registration={showNotification:async(title,options)=>notices.push({title,...options})};
   const client=runInNewContext(previewSource+
-    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,chooseWorkspaceDesign,setPage,dispatchDesk,driverJobs,navigationLink});',{
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,dispatchDesk,driverJobs,navigationLink});',{
     document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
     window:{addEventListener(){}},navigator:{
       onLine:true,
@@ -66,7 +66,7 @@ function browser(storage,{notification='default',locationDenied=false}={}){
     Notification:{permission:notification,async requestPermission(){notificationRequests++;return this.permission='granted'}},
     isSecureContext:true,location:{href:'https://example.test/relay/',search:'',protocol:'https:'},
     URL,URLSearchParams,crypto:{randomUUID},matchMedia:()=>({matches:false}),
-    structuredClone,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
+    structuredClone,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     setInterval(){},clearInterval(){},setTimeout(){},clearTimeout(){}
   });
   return {
@@ -80,24 +80,19 @@ function browser(storage,{notification='default',locationDenied=false}={}){
   };
 }
 
-test('the four workspace designs select distinct dashboard layouts on the same dataset',async()=>{
-  const storage=new Map(),demo=browser(storage);
-  await demo.client.refresh(true);
-  for(const label of ['Dispatch','Control Room','Ledger','Field'])assert.match(demo.root.innerHTML,new RegExp('<strong>'+label+'</strong>'));
-  demo.client.chooseWorkspaceDesign('ledger');
+test('the refreshed walkthrough clears the old browser data and shows three tabs per role',async()=>{
+  const storage=new Map([['relay-walkthrough-v4',JSON.stringify({jobs:[{car:'Obsolete sample'}]})],['other-app','preserved']]);
+  const demo=browser(storage);
+  const primary=()=>[...demo.root.innerHTML.matchAll(/class="nav" data-action="page" data-id="([^"]+)"/g)].map(match=>match[1]);
   await demo.signIn('owner');
-  demo.client.setPage('overview');
-  const order=()=>[...demo.root.innerHTML.matchAll(/class="overview-(stats|board|schedule|reviews)"/g)].map(match=>match[1]);
-  assert.deepEqual(order(),['stats','schedule','reviews','board']);
-  demo.client.chooseWorkspaceDesign('command');
-  assert.deepEqual(order(),['stats','board','schedule','reviews']);
-  demo.client.chooseWorkspaceDesign('dispatch');
-  assert.deepEqual(order(),['stats','board','reviews','schedule']);
-  demo.client.chooseWorkspaceDesign('field');
-  assert.deepEqual(order(),['stats','reviews','schedule','board']);
-  assert.match(demo.root.innerHTML,/class="field-deliveries"/);
-  assert.equal(storage.get('relay-device-design'),'field');
-  assert.ok(demo.client.jobById('RL-1045'));
+  assert.equal(storage.has('relay-walkthrough-v4'),false);
+  assert.equal(storage.get('other-app'),'preserved');
+  assert.doesNotMatch(demo.root.innerHTML,/Obsolete sample|Driver board|Workspace design/);
+  assert.deepEqual(primary(),['desk','support','team']);
+  assert.match(demo.root.innerHTML,/Customer requests|Škoda Octavia Estate/);
+  await demo.client.api('/api/logout',{});
+  await demo.signIn('driver');
+  assert.deepEqual(primary(),['jobs','support','shifts']);
 });
 
 test('office and owner start at the dispatch desk, and navigation follows the current vehicle leg',async()=>{
@@ -110,15 +105,15 @@ test('office and owner start at the dispatch desk, and navigation follows the cu
   }
   await driver.signIn('driver');
   assert.doesNotMatch(driver.root.innerHTML,/<h1>Dispatch desk<\/h1>/);
-  assert.match(driver.client.driverJobs(),/BMW 320d Touring[\s\S]*Navigate to drop-off with Google Maps[\s\S]*Ford Focus ST/);
+  assert.match(driver.client.driverJobs(),/Škoda Octavia Estate[\s\S]*Navigate to drop-off with Google Maps[\s\S]*Vauxhall Corsa/);
   const link=job=>new URL(driver.client.navigationLink(job).match(/href="([^"]+)"/)[1].replaceAll('&amp;','&'));
   const delivery=link(driver.client.jobById('RL-1042'));
   assert.equal(delivery.origin,'https://www.google.com');
   assert.equal(delivery.searchParams.get('dir_action'),'navigate');
   assert.equal(delivery.searchParams.get('travelmode'),'driving');
-  assert.equal(delivery.searchParams.get('destination'),'Unit 8, Example Motor Centre, Leeds, LS9 0AA');
+  assert.equal(delivery.searchParams.get('destination'),'BCA Leeds, Pontefract Lane, Cross Green Business Park, Leeds, LS9 0PS');
   const pickup=link(driver.client.jobById('RL-1045'));
-  assert.equal(pickup.searchParams.get('destination'),'Unit 4, Sample Trade Park, Barnsley, S70 2AA');
+  assert.equal(pickup.searchParams.get('destination'),'Hull Paragon station, Ferensway, Hull, HU1 3QX');
   assert.equal(driver.client.navigationLink({...driver.client.jobById('RL-1045'),step:4}),'');
 });
 
@@ -136,27 +131,27 @@ test('preview asks for permissions, shows local update alerts and keeps GPS coor
   assert.equal(driver.stats().locationRequests,1);
   assert.match(driver.client.devicePage(),/Allowed/);
   assert.equal(driver.stats().watches,0);
-  assert.doesNotMatch(storage.get('relay-walkthrough-v4'),/53\.4412/);
+  assert.doesNotMatch(storage.get('relay-walkthrough-v5'),/53\.4412/);
 
   await office.signIn('office');
   const job=office.client.jobById('RL-1045');
-  await office.client.api('/api/action',{...job,action:'job',due:'17:00'});
+  await office.client.api('/api/action',{...job,action:'job',due:'19:00'});
   await driver.client.refresh(true);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(driver.notices.at(-1).data.screen,'updates');
-  assert.doesNotMatch(driver.notices.at(-1).body,/Ford Focus|17:00|Doncaster/);
-  await assert.rejects(driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley'}),/Clock on or confirm/);
-  await driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Barnsley',readinessAcknowledged:'off-shift'});
+  assert.doesNotMatch(driver.notices.at(-1).body,/Vauxhall Corsa|19:00|Doncaster/);
+  await assert.rejects(driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Hull'}),/Clock on or confirm/);
+  await driver.client.api('/api/action',{action:'step',id:job.id,from:0,location:'Hull',readinessAcknowledged:'off-shift'});
   await driver.client.api('/api/action',{action:'clock-in'});
   await driver.client.refresh(true);
   await driver.client.toggleGPS(driver.client.jobById(job.id));
   assert.equal(driver.stats().watches,1);
   assert.equal(driver.client.jobById(job.id).siteConfigured,true);
-  assert.doesNotMatch(storage.get('relay-walkthrough-v4'),/53\.4412|1\.6283/);
+  assert.doesNotMatch(storage.get('relay-walkthrough-v5'),/53\.4412|1\.6283/);
 
   await driver.client.disableNotifications();
   const previous=driver.notices.length;
-  await office.client.api('/api/action',{...job,action:'job',due:'18:00'});
+  await office.client.api('/api/action',{...job,action:'job',due:'20:00'});
   await driver.client.refresh(true);
   assert.equal(driver.notices.length,previous);
 });
@@ -179,7 +174,7 @@ test('simulated driver failures alert the office and stay quiet for the owner un
   await owner.signIn('owner');
   const id='RL-1045';
   await driver.client.api('/api/action',{action:'clock-in'});
-  await driver.client.api('/api/action',{action:'step',id,from:0,location:'Barnsley',readinessAcknowledged:'location'});
+  await driver.client.api('/api/action',{action:'step',id,from:0,location:'Hull',readinessAcknowledged:'location'});
   await driver.client.api('/api/action',{action:'site',id,mode:'arrive'});
   await driver.client.api('/api/action',{action:'site',id,mode:'leave'});
   await office.client.refresh(true);
@@ -202,8 +197,8 @@ test('simulated driver failures alert the office and stay quiet for the owner un
   await office.client.api('/api/action',{action:'review-decision',id:review.id,revision:1,outcome:'Confirmed with driver',note:'Confirmed the handover with the driver.'});
   const resolved=(await owner.client.api('/api/state')).reviews.find(item=>item.id===review.id);
   assert.equal(resolved.resolved,true);
-  assert.equal(resolved.by,'Morgan Ellis');
-  await driver.client.api('/api/action',{action:'check',id,location:'Barnsley',status:'Delayed',note:'Reception is closed.',flag:true});
+  assert.equal(resolved.by,'Ellie Morris');
+  await driver.client.api('/api/action',{action:'check',id,location:'Hull',status:'Delayed',note:'Reception is closed.',flag:true});
   await office.client.refresh(true);
   office.toast.textContent='';
   await driver.client.api('/api/action',{action:'site',id,mode:'arrive'});
