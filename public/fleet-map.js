@@ -103,7 +103,7 @@ export function drawFleetMap(canvas,points,route=[]){
   if(canvas.width!==targetWidth||canvas.height!==targetHeight){canvas.width=targetWidth;canvas.height=targetHeight}
   const context=canvas.getContext('2d');
   if(!context)return;
-  if(!centre)chooseView(route.length?route:points,width,height);
+  if(!centre)chooseView(route.length?[...route,...points.filter(point=>point.selected)]:points,width,height);
   context.setTransform(ratio,0,0,ratio,0,0);
   context.fillStyle='#edf2f5';context.fillRect(0,0,width,height);
   const middle=project(centre,zoom),left=Math.floor(middle.x-width/2),top=Math.floor(middle.y-height/2);
@@ -147,6 +147,10 @@ export function drawFleetMap(canvas,points,route=[]){
   for(const point of [...points].sort((a,b)=>Number(a.urgent)-Number(b.urgent))){
     const position=project(point,zoom),x=position.x-left,y=position.y-top;
     if(x<-24||x>width+24||y<-24||y>height+24)continue;
+    if(point.selected){
+      context.beginPath();context.arc(x,y,16,0,Math.PI*2);
+      context.strokeStyle='#1a60c7';context.lineWidth=3;context.stroke();
+    }
     context.beginPath();context.arc(x,y,12,0,Math.PI*2);
     context.fillStyle=point.urgent?'#b42434':point.fresh?'#0c7557':'#54677a';context.fill();
     context.lineWidth=2.5;context.strokeStyle='#fff';context.stroke();
