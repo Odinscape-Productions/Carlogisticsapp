@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 export const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
+export const handoverConditions=['No visible damage','Existing damage noted','New damage noted','Condition not checked'];
 export const office = user => user.role !== 'driver';
 export const mayManage = user => ['owner','admin'].includes(user.role);
 export const STALE = 5 * 60_000;
@@ -507,6 +508,21 @@ export function applyAction(state,user,input,now=Date.now()){
   const driver=state.users.find(person=>person.id===job.driver);
   const isDriver=!office(user);
   switch(action){
+    case 'handover':{
+      requireThat(isDriver,'Only the assigned driver can record a handover.',403);
+      const stage=input.stage;
+      requireThat((stage==='Collection'&&job.step>=1)||(stage==='Delivery'&&job.step>=3),'This handover is not available at the current stage.',409);
+      const signedBy=text(input.signedBy,100),note=text(input.note,600),odometerText=text(input.odometer,7);
+      requireThat(signedBy&&input.acknowledged===true,'Enter the handover contact’s name and confirm their acknowledgement.');
+      requireThat(handoverConditions.includes(input.condition),'Choose the vehicle condition.');
+      requireThat(input.condition===handoverConditions[0]||note,'Describe the condition or why it could not be checked.');
+      requireThat(!odometerText||/^\d{1,7}$/.test(odometerText),'Enter the odometer in whole miles.');
+      const entries=((job.handovers??={})[stage]??=[]);
+      requireThat(entries.length<20,'This handover has reached its maximum number of corrections.',409);
+      entries.push({signedBy,note,odometer:odometerText?Number(odometerText):null,condition:input.condition,by:user.name,at:now});
+      logEvent(state,user,'Recorded '+stage.toLowerCase()+' handover',job.id,now);
+      break;
+    }
     case 'step':{
       requireThat(isDriver&&job.step<4,'Only the assigned driver can update this job.',403);
       requireThat(Number(input.from)===job.step,'The job status changed. Reopen the job and try again.',409);
@@ -640,6 +656,7 @@ export function viewFor(state,user,presence,now=Date.now()){
   const unresolved=reviews.filter(item=>!item.resolved).length;
   return {
     user:{id:user.id,name:user.name,role:user.role,available:user.available===true},
+    handoverConditions,
     demo:state.demo,
     online:state.users.some(person=>person.active&&office(person)&&person.available===true&&presence[person.id]?.active),
     jobs:jobs.map(job=>{
