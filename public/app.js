@@ -3,8 +3,8 @@ const root=document.querySelector('#root');
 const modal=document.querySelector('#modal');
 const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 const roles={owner:'Company owner',admin:'Office admin',office:'Office staff',driver:'Driver'};
-const pageTitles={desk:'Dispatch',bookings:'Customer requests',jobs:'Jobs',live:'Live map',shifts:'Shift',pay:'Pay',updates:'Inbox',attention:'Reviews',vehicles:'Vehicles',support:'Inbox',team:'Team',activity:'Activity',device:'Settings'};
-const officeMenu=[['desk','⌘'],['support','◉'],['team','◎']];
+const pageTitles={jobs:'Jobs',live:'Live map',shifts:'Shift',pay:'Payments',updates:'Inbox',attention:'Reviews',vehicles:'Vehicles',support:'Inbox',team:'Team',activity:'Activity',device:'Settings'};
+const officeMenu=[['jobs','▤'],['live','⌖'],['vehicles','◇'],['support','◉'],['attention','!'],['shifts','◷'],['pay','£'],['team','◎']];
 const driverMenu=[['jobs','▤'],['support','◉'],['shifts','◷']];
 const inOffice=()=>data?.user.role!=='driver';
 const owner=()=>data?.user.role==='owner';
@@ -13,7 +13,7 @@ const when=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',time
 const date=new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/London'});
 const greeting=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/London'}).format();
 const tab=crypto.randomUUID();
-let data=null,page='desk',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
+let data=null,page='jobs',conversation='',inboxFilter='',query='',modalKind='',modalId='',toastTimer,lastTouch=0,firstSnapshot=true,refreshing=false,viewVersion=0,reading=false,gpsJob='',gpsWatch=null,gpsLast=0;
 let installEvent=null, pushActive=false, pushRegistration=null, signedInGeneration=0, networkOnline=navigator.onLine;
 const volatilePreferences=new Map();
 let locationPermission='prompt',locationStatus=null,permissionSetupDismissed=devicePreference('setup-dismissed')==='yes';
@@ -30,7 +30,7 @@ let activeDriverWarning='',readingReview='';
 let liveTimer=null,liveGeneration=0,liveWrite=null,lastLiveError='',lastSuccessfulLive=0,incidentFix=null;
 let interruptedTracking=false;
 let selectedDriver='',fleetTrip=null;
-let deskFilter='open',deskSearch='';
+let jobsFilter='open',paySection='estimates';
 let sampleMovement=0;
 const jobDate=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',dateStyle:'short'}).format();
 let gpsRevision=0,gpsGeneration=0;
@@ -109,7 +109,7 @@ function showLogin(error=''){
   data=null;firstSnapshot=true;seen.clear();seenJobUpdates.clear();seenIncidents.clear();seenReviews.clear();attentionFilter='open';conversation='';pushActive=false;signedInGeneration++;stopGPS();stopLiveTracking();fleetMapView('fit');
   seenReviewQuestions.clear();activeDriverWarning='';readingReview='';
   if(modal.open)closeModal(false);
-  selectedDriver='';fleetTrip=null;deskFilter='open';deskSearch='';
+  selectedDriver='';fleetTrip=null;jobsFilter='open';paySection='estimates';
   activityFilter=new URLSearchParams();resetActivity();
   payStaff='';payFrom='';payTo='';payRecords=null;payRequest++;
   const preview=typeof globalThis.relayPreview==='function';
@@ -117,18 +117,18 @@ function showLogin(error=''){
   const loginForm=form('login',field('Username','login','','required autocomplete="username"')+field('Password','password','','type="password" required autocomplete="current-password"'),'Sign in');
   root.innerHTML='<main id="main-content" class="login showcase" tabindex="-1"><section class="hero">'+brand+'<div><h1>Vehicle deliveries</h1><p>Assign jobs, guide drivers to each handover and follow progress from dispatch.</p></div></section><section class="loginPane"><div class="loginForm"><h2>'+(preview?'Choose a role':'Sign in to Relay')+'</h2>'+examples+
     (preview?'<details class="custom-login"><summary>Sign in with a custom account</summary>'+loginForm+'</details>':loginForm)+
-    '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+
-    '<a class="customer-link" href="'+(preview?'book/':'/book/')+'">Get a quote or book a delivery</a></div></section></main>';
+    '<p class="save-feedback" role="alert">'+esc(error)+'</p>'+(installEvent?button('Install Relay','install','','link'):'')+'</div></section></main>';
 }
+const pageTitle=()=>page==='pay'&&!inOffice()?'Pay':page==='shifts'&&inOffice()?'Shifts':pageTitles[page];
 function render(){
-  const menuItems=inOffice()?officeMenu:driverMenu;
-  const allowed=inOffice()?['desk','bookings','live','attention','support','vehicles','shifts','pay','team',...(owner()?['activity']:[]),'device']:['jobs','updates','support','shifts','pay','device'];
+  const menuItems=inOffice()?[...officeMenu,...(owner()?[['activity','≡']]:[])]:driverMenu;
+  const allowed=[...menuItems.map(([id])=>id),'device',...(!inOffice()?['updates','pay']:[])];
   if(!allowed.includes(page))page=menuItems[0][0];
-  const activeTab={live:'desk',attention:'desk',vehicles:'desk',bookings:'desk',updates:'support',activity:'team',pay:inOffice()?'team':'shifts',shifts:inOffice()?'team':'shifts'}[page]||page;
+  const activeTab=!inOffice()?({updates:'support',pay:'shifts'}[page]||page):page;
   const workspaceClass=inOffice()?'office-app':'driver-app';
   const view=root.querySelector('#page-content');
   if(view&&root.firstElementChild.classList.contains(workspaceClass)){
-    root.querySelector('#page-title').textContent=pageTitles[page];
+    root.querySelector('#page-title').textContent=pageTitle();
     root.querySelector('.account-name').textContent=data.user.name;
     for(const item of root.querySelectorAll('.side [data-action="page"]')){
       if(item.dataset.id===activeTab)item.setAttribute('aria-current','page');
@@ -136,10 +136,11 @@ function render(){
     }
     view.innerHTML=pageContent();
   }else{
-    const menu=menuItems.map(([id,icon])=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===activeTab?'aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+pageTitles[id]+(id==='support'?'<span class="nav-count" data-unread hidden></span>':'')+'</button>').join('');
-    root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav>'+(data.demo?'<div class="end eyebrow">Sample workspace</div>':'')+'</aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(pageTitles[page])+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Settings','page','device','link')+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="driver-readiness"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
+    const menu=menuItems.map(([id,icon])=>'<button type="button" class="nav" data-action="page" data-id="'+id+'" '+(id===activeTab?'aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+(id==='shifts'&&inOffice()?'Shifts':pageTitles[id])+(id==='support'?'<span class="nav-count" data-unread hidden></span>':'')+'</button>').join('');
+    root.innerHTML='<div class="app '+workspaceClass+'"><aside class="side">'+brand+'<nav aria-label="Workspace">'+menu+'</nav>'+(data.demo?'<div class="end eyebrow">Sample workspace</div>':'')+'</aside><main id="main-content" tabindex="-1" class="main focus-target"><header class="top"><strong id="page-title">'+esc(pageTitle())+'</strong><div class="topright"><span id="office-indicator">'+officeIndicator()+'</span><span class="account-name">'+esc(data.user.name)+'</span>'+reviewBell()+button('Settings','page','device','link')+button('Sign out','logout','','link')+'</div></header><div class="wrap"><div id="connection-banner" class="alert-banner" role="status"></div><div id="driver-readiness"></div><div id="device-setup"></div><div id="page-content">'+pageContent()+'</div></div></main></div>';
   }
   updateCues();
+  if(fleetPageOpen())syncFleetRoute();
   redrawFleet();
 }
 function officeIndicator(){return pill(data.online?'Office available':'Office offline',data.online?'green':'')}
@@ -185,7 +186,7 @@ function permissionSetup(){
     (alerts?button('Allow notifications','notifications'):'')+(location?button('Allow location','location-permission'):'')+
     button('Later','dismiss-device-setup','','link')+'</div></div>';
 }
-function pageContent(){return ({desk:dispatchDesk,bookings:bookingsPage,attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
+function pageContent(){return ({attention:attentionPage,live:fleetPage,shifts:shiftsPage,pay:payPage,jobs:jobsPage,vehicles:vehiclesPage,updates:updatesPage,support:supportPage,team:teamPage,activity:activityPage,device:devicePage}[page])()}
 function setPage(id){
   page=id;query='';inboxFilter='';conversation='';closeModal(false);render();
   root.querySelector('h1')?.setAttribute('tabindex','-1');
@@ -196,60 +197,21 @@ function setPage(id){
 }
 const compareJobSchedule=(a,b)=>(a.workDate||'').localeCompare(b.workDate||'')||a.due.localeCompare(b.due);
 const driverWorkOrder=(a,b)=>Number(b.step>0)-Number(a.step>0)||compareJobSchedule(a,b)||b.step-a.step;
-const deskFilters=[['open','Open'],['transit','In transit'],['delivered','Delivered']];
-const deskMatches={open:job=>job.step<4,transit:job=>job.step===3,delivered:job=>job.step===4};
-function deskCounts(){
-  const totals=[['Open deliveries',data.jobs.filter(deskMatches.open).length,'desk-filter','open'],
-    ['Drivers sharing',Object.values(data.livePositions||{}).filter(fix=>fix.fresh).length,'page','live'],
-    ['Open reviews',openReviews().length,'review-open','']];
-  return totals.map(([label,count,action,id])=>'<button type="button" class="card desk-metric" data-action="'+action+'" data-id="'+id+'"><strong>'+count+'</strong><span>'+label+'</span></button>').join('');
+const jobFilters=[['open','Open'],['transit','In transit'],['delivered','Delivered'],['all','All']];
+const jobStates={open:job=>job.step<4,transit:job=>job.step===3,delivered:job=>job.step===4,all:()=>true};
+function officeJobRows(){
+  return data.jobs.filter(job=>jobStates[jobsFilter](job)&&matches(job)).sort(compareJobSchedule).map(job=>'<tr><td><strong>'+esc(job.car)+'</strong><small>'+
+    esc(job.plate+' · '+job.id)+'</small></td><td>'+esc(job.from+' → '+job.to)+'<small>'+esc(job.client)+'</small></td><td>'+esc(name(job.driver))+
+    '<small>'+esc(job.location?'Last reported '+job.location:'')+'</small></td><td><strong>'+esc(job.due)+'</strong><small>'+esc(job.workDate||'')+
+    '</small></td><td>'+status(job)+'</td><td>'+button('Open '+job.id,'detail',job.id,'link')+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">No jobs match your filters.</td></tr>';
 }
-function deskJobs(){
-  const display=data.jobs.filter(job=>deskMatches[deskFilter](job)&&jobMatches(job,deskSearch)).sort(compareJobSchedule);
-  return display.map(job=>'<li class="desk-job'+(fleetTrip?.id===job.id?' desk-job-selected':'')+'"><div class="desk-job-title"><strong>'+esc(job.car)+'</strong>'+status(job)+'</div><small>'+esc(job.plate+' · '+job.id)+'</small>'+
-    '<p>'+esc(job.from+' → '+job.to)+'</p><small>'+esc(name(job.driver)+(job.workDate?' · '+job.workDate:'')+' · Due '+job.due)+'</small>'+
-    (job.location?'<small>Last reported '+esc(job.location)+'</small>':'')+'<div class="desk-job-actions">'+
-    button('Track '+job.id,'desk-track',job.id,'soft')+button('Open '+job.id,'detail',job.id,'link')+'</div></li>').join('')||'<li class="empty">No matching deliveries.</li>';
-}
-function deskReviews(){
-  const priority=item=>item.type==='incident'?2:item.escalation?1:0;
-  const reviews=openReviews().sort((a,b)=>priority(b)-priority(a)||(b.at||0)-(a.at||0));
-  return reviews.slice(0,5).map(item=>'<li class="desk-review">'+pill(item.type==='incident'?'Driver incident':item.escalation?'Escalated':reviewTypes[item.type],item.type==='incident'||item.escalation?'amber':'')+
-    '<h3>'+esc(item.title)+'</h3><small>'+esc([item.staffId?name(item.staffId):'',item.jobId].filter(Boolean).join(' · '))+'</small>'+button('Open review','open-review',item.id,'link')+'</li>').join('')||'<li class="empty">No open reviews.</li>';
-}
-function dispatchDesk(){
-  const controls='<label class="desk-search">Search deliveries<input id="desk-search" type="search" value="'+esc(deskSearch)+'" placeholder="Vehicle, reg, client or driver"></label>'+
-    '<div class="desk-filters" role="group" aria-label="Delivery status">'+deskFilters.map(([key,label])=>'<button type="button" class="soft" data-action="desk-filter" data-id="'+key+'" aria-pressed="'+(deskFilter===key)+'">'+label+'</button>').join('')+'</div>';
-  const jobs=panel('Deliveries','',controls+'<ul id="desk-jobs" class="desk-list">'+deskJobs()+'</ul>','desk-queue');
-  const reviews=panel('Needs attention',button('Review queue','review-open','','link'),'<ul id="desk-reviews" class="desk-list">'+deskReviews()+'</ul>');
-  const pending=(data.bookings||[]).filter(request=>['new','accepted'].includes(request.status)).length;
-  return '<div class="desk"><header class="desk-header"><div><div class="label">'+esc(greeting)+'</div><h1>Dispatch desk</h1></div><div id="desk-shortcuts" class="actions">'+
-    button('Vehicles','page','vehicles','link')+button('Customer requests'+(pending?' · '+pending:''),'page','bookings')+button('+ New job','edit','','primary')+'</div></header>'+
-    '<div id="desk-counts" class="desk-metrics">'+deskCounts()+'</div><div class="desk-grid">'+jobs+'<div class="desk-map">'+fleetMapPanel(true)+'</div><div class="desk-side">'+
-    '<div id="fleet-drivers">'+fleetDrivers(true)+'</div>'+reviews+'</div></div></div>';
-}
-const bookingStatus={new:'New',quoted:'Quote sent to status page',accepted:'Accepted',scheduled:'Scheduled',closed:'Closed'};
-const bookingById=id=>(data.bookings||[]).find(request=>request.id===id);
-function bookingsPage(){
-  const rows=(data.bookings||[]).map(request=>'<li class="booking-row"><div><h3>'+esc(request.car)+'</h3><p>'+esc(request.from+' → '+request.to)+'</p><small>'+
-    esc(request.name+' · '+request.id+' · '+date.format(request.createdAt))+'</small></div><div class="actions">'+pill(bookingStatus[request.status],request.status==='accepted'?'green':'')+button('Open '+request.id,'booking-open',request.id)+'</div></li>').join('');
-  const href=data.previewOnly?'book/':'/book/';
-  return intro('Customer requests','Review quotes and turn accepted requests into delivery jobs.','<a class="action-link soft" href="'+href+'" target="_blank" rel="noopener">Customer page</a>')+
-    panel('Requests','','<ul class="booking-list">'+(rows||'<li class="empty">New quotes and booking requests appear here.</li>')+'</ul>');
-}
-function bookingDetail(request){
-  const awaiting=['new','quoted'].includes(request.status);
-  const fields='<div class="two">'+field('Quoted price (£)','amount',request.quote?(request.quote.pence/100).toFixed(2):'','required type="number" min="0.01" max="99999.99" step="0.01"')+
-    area('Customer note','note',request.quote?.note,500)+'</div>';
-  show('booking',request.id,'Customer request '+request.id,'<div class="form">'+pill(bookingStatus[request.status])+
-    '<p><strong>'+esc(request.car)+'</strong> · '+esc(request.name)+'<br>'+esc(request.email)+'</p>'+
-    '<div class="two job-addresses"><div><small>Collection</small><address>'+esc(request.collectionAddress)+'</address></div><div><small>Delivery</small><address>'+esc(request.deliveryAddress)+'</address></div></div>'+
-    (request.workDate?'<p>Preferred date '+esc(request.workDate)+'</p>':'')+(request.notes?'<p>'+esc(request.notes)+'</p>':'')+
-    (awaiting?form('booking-quote',hide('booking',request.id)+fields,'Publish quote'):
-      request.status==='accepted'?'<div class="actions">'+button('Schedule delivery','booking-schedule',request.id,'primary')+'</div>':
-      request.jobId?button('Open '+request.jobId,'detail',request.jobId):'')+
-    (request.quote&&!awaiting?'<small>Quoted '+esc(priced(request.quote.pence))+'</small>':'')+
-    (awaiting?'<small>The customer can view the quote using their status link.</small>':'')+'</div>');
+function officeJobsPage(){
+  const statuses='<label>Show<select id="job-status">'+jobFilters.map(([key,label])=>'<option value="'+key+'"'+(key===jobsFilter?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+  const searchField='<label>Search jobs<input id="office-jobs-search" type="search" value="'+esc(query)+'" placeholder="Vehicle, registration, client or driver"></label>';
+  const table='<div class="tablewrap" role="region" aria-label="Job list" tabindex="0"><table><thead><tr>'+
+    ['Vehicle','Route','Driver','Due','Status','Job details'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody id="office-job-rows">'+officeJobRows()+'</tbody></table></div>';
+  return intro('Jobs','Assign vehicle moves and review collection and delivery evidence.',button('New job','edit','','primary'))+
+    panel('Job list','','<div class="section-filters">'+searchField+statuses+'</div>'+table);
 }
 const hasAttention=job=>Boolean(job.issue||job.warning);
 const newestAttention=job=>job.attentionHistory?.at(-1);
@@ -263,9 +225,8 @@ function reviewFilters(){
 }
 function reviewControls(item){
   if(item.type==='job')return button('View history','attention-history',item.jobId,'link');
-  if(item.type==='support')return button('Open conversation','thread',item.jobId,'link');
   if(item.type!=='incident'||item.recordResolved)return '';
-  return button('Open on live map','review-incident',item.recordId,'link')+(item.acknowledged?'':button('Acknowledge','incident-ack',item.recordId));
+  return item.acknowledged?'':button('Acknowledge','incident-ack',item.recordId);
 }
 const reviewById=id=>(data.reviews||[]).find(item=>item.id===id);
 const reviewDiscussion=id=>(data.reviewDiscussions||[]).find(item=>item.id===id);
@@ -292,7 +253,7 @@ function reviewRows(){
 function attentionPage(){
   const controls='<label>Show <select id="attention-filter">'+reviewFilters().map(([key,label,count])=>'<option value="'+key+'"'+(attentionFilter===key?' selected':'')+'>'+label+' ('+count+')</option>').join('')+'</select></label>';
   const summary=owner()?'Review escalations when they arrive and check other dispatch items here.':'Review driver issues, exceptions and requests. Escalate items that need an owner decision.';
-  return intro('Need attention',summary)+panel('Review queue',controls,'<div class="panelbody" id="review-rows">'+reviewRows()+'</div>','attention-panel');
+  return intro('Reviews',summary)+panel('Review queue',controls,'<div class="panelbody" id="review-rows">'+reviewRows()+'</div>','attention-panel');
 }
 function reviewMessages(discussion){
   if(!discussion?.messages.length)return '<p class="muted">No messages yet.</p>';
@@ -309,8 +270,11 @@ function openReview(id){
   if(!item&&!discussion)return;
   const job=jobById(item?.jobId),driver=item&&person(item.staffId);
   const subject=[item?reviewTypes[item.type]:'Office review request',item?.jobId||discussion?.jobId,driver?.name].filter(Boolean).join(' · ');
+  const recentSupport=item?.type==='support'?(data.threads[item.jobId]?.messages||[]).filter(message=>message.side!=='assistant').slice(-5):[];
+  const context=job?'<p><strong>'+esc(job.car)+'</strong> · '+esc(job.plate)+' · '+esc(job.from+' → '+job.to)+'</p>':'';
+  const conversationContext=recentSupport.length?'<details><summary>Recent inbox messages</summary><ul>'+recentSupport.map(message=>'<li><strong>'+esc(message.name)+'</strong> '+esc(message.text)+'</li>').join('')+'</ul></details>':'';
   const evidence=item?'<section class="review-case-section"><div class="review-section-head"><h3>Review evidence</h3><span id="review-case-status">'+reviewStatus(item)+'</span></div><small>'+esc(subject)+'</small>'+
-    (item.description?'<p>'+esc(item.description)+'</p>':'')+'<div class="actions">'+(job?button('Job record','review-job-record',job.id,'link'):'')+reviewControls(item)+'</div></section>':'<p class="muted">'+esc(subject)+'</p>';
+    context+(item.description?'<p>'+esc(item.description)+'</p>':'')+conversationContext+'<div class="actions">'+reviewControls(item)+'</div></section>':'<p class="muted">'+esc(subject)+'</p>';
   const mayWrite=item?!item.resolved&&driver?.active&&driver.role==='driver':!discussion.closed;
   const hasMessages=Boolean(discussion?.messages.length);
   const write=mayWrite?form(item?'review-question':'review-reply',hide('id',id)+
@@ -364,7 +328,7 @@ function attentionHistory(job){
   show('attention',job.id,'Issue history · '+job.id,'<div class="form"><p><strong>'+esc(job.car)+'</strong> '+(hasAttention(job)?pill('Open','amber'):pill('Resolved','green'))+'</p>'+
     '<p>'+esc(attentionState({issue:job.issue,warning:job.warning}))+'</p><div class="actions">'+
     (hasAttention(job)?button('Edit issue','update-issue',job.id)+button('Resolve issue','resolve',job.id,'primary'):'')+
-    (canUndoAttention(job)?button('Undo last change','confirm-undo',job.id):'')+button('Job details','detail',job.id,'link')+'</div>'+
+    (canUndoAttention(job)?button('Undo last change','confirm-undo',job.id):'')+'</div>'+
     (latest?'<ol class="attention-history" aria-label="Issue activity">'+activity+'</ol>':'<p class="muted">No changes have been logged for this issue yet.</p>')+'</div>');
 }
 function issueForm(job,mode){
@@ -385,10 +349,8 @@ function jobMatches(job,value){
   return [job.plate,job.car,job.id,job.client,job.from,job.to,name(job.driver)].some(field=>String(field||'').toLowerCase().includes(searchText));
 }
 const matches=job=>jobMatches(job,query);
-function googleDirections(destination,origin=''){
-  const params=new URLSearchParams({api:'1',destination:destination.replace(/\s*\n\s*/g,', '),travelmode:'driving'});
-  if(origin)params.set('origin',origin.replace(/\s*\n\s*/g,', '));
-  else params.set('dir_action','navigate');
+function googleDirections(destination){
+  const params=new URLSearchParams({api:'1',destination:destination.replace(/\s*\n\s*/g,', '),travelmode:'driving',dir_action:'navigate'});
   return 'https://www.google.com/maps/dir/?'+params;
 }
 function nextStop(job){
@@ -406,7 +368,7 @@ const nextDriverAction=job=>['Start collection','Mark collected','Start delivery
 function driverJobs(){
   const active=data.jobs.filter(job=>job.step<4).sort(driverWorkOrder),job=active[0];
   const completed=data.jobs.filter(job=>job.step===4).sort((a,b)=>compareJobSchedule(b,a));
-  const row=item=>'<li class="driver-job-row"><div><h3>'+esc(item.car)+'</h3><p>'+esc(item.plate+' · '+item.from+' → '+item.to)+'</p><small>'+esc((item.workDate?item.workDate+' · ':'')+'Due '+item.due)+'</small></div><div>'+status(item)+button('Open '+item.id,'detail',item.id,'link')+'</div></li>';
+  const row=item=>'<li class="driver-job-row"><div><h3>'+esc(item.car)+'</h3><p>'+esc(item.plate+' · '+item.from+' → '+item.to)+'</p><small>'+esc((item.workDate?item.workDate+' · ':'')+'Due '+item.due)+'</small></div><div>'+status(item)+'</div></li>';
   const history=completed.length?'<details class="panel driver-completed"><summary>Completed deliveries ('+completed.length+')</summary><ul>'+completed.map(row).join('')+'</ul></details>':'';
   if(!job)return '<div class="panel driver-current"><p class="empty">No deliveries are waiting for you.</p></div>'+history;
   const stop=nextStop(job);
@@ -421,6 +383,7 @@ function driverJobs(){
     history;
 }
 function jobsPage(){
+  if(inOffice())return officeJobsPage();
   return '<div class="driver-dispatch"><header class="driver-page-title"><h1>My deliveries</h1>'+pill(data.shift?'On shift':'Off shift',data.shift?'green':'')+'</header>'+driverSafety()+
     '<div class="driver-jobs">'+driverJobs()+'</div></div>';
 }
@@ -450,7 +413,7 @@ function fleetPoints(){
   }
   return points;
 }
-const fleetPageOpen=()=>page==='desk'||page==='live';
+const fleetPageOpen=()=>page==='live';
 function redrawFleet(){
   if(!fleetPageOpen()||!data||!inOffice())return;
   const canvas=root.querySelector('#fleet-map');
@@ -466,14 +429,14 @@ function shiftsPage(){
     return '<li class="event"><div><strong>'+esc(shift.user===data.user.id?data.user.name:name(shift.user))+'</strong><small>'+esc(date.format(shift.inAt))+' to '+esc(shift.outAt?date.format(shift.outAt):'On shift')+'</small><small>'+Math.floor(minutes/60)+'h '+(minutes%60)+'m</small></div></li>';
   }).join('');
   const flags=(data.workFlags||[]).map(flag=>'<article class="attention-row"><div><h3>'+esc(flag.kind)+'</h3><small>'+esc(flag.worker===data.user.id?data.user.name:name(flag.worker))+' · '+esc(flag.scheduled?'Due '+flag.scheduled:date.format(flag.at))+(flag.jobId?' · '+esc(flag.jobId):'')+'</small>'+
-    (flag.review?'<p>'+esc(flag.review.note)+'</p><small>Reviewed by '+esc(flag.review.by)+'</small>':'')+'</div><div class="actions">'+pill(flag.review?'Reviewed':'Needs review',flag.review?'green':'amber')+
-    (inOffice()&&!flag.review?button('Review','review-shift-flag',flag.id):'')+'</div></article>').join('');
-  const controls='<div class="actions">'+button(inOffice()?'Pay':'My pay','page','pay','link')+clockButton()+'</div>';
+    (flag.review?'<p>'+esc(flag.review.note)+'</p><small>Reviewed by '+esc(flag.review.by)+'</small>':'')+'</div><div class="actions">'+pill(flag.review?'Reviewed':'Needs review',flag.review?'green':'amber')+'</div></article>').join('');
+  const controls='<div class="actions">'+(!inOffice()?button('My pay','page','pay','link'):'')+clockButton()+'</div>';
   const sharing=!inOffice()?'<div class="callout"><span id="driver-sharing-status">'+esc(sharingStatus())+'</span>'+
     (data.shift?button(liveTimer!==null?'Stop sharing':data.previewOnly?'Share sample location':'Share location','live-toggle'):'')+'</div>':'';
-  return intro('Shift',data.shift?'Clocked on since '+when.format(data.shift.inAt)+'.':'You’re clocked off.',controls)+sharing+
-    '<div class="split">'+panel('Shift history','','<ul class="panelbody fleet-list">'+(history||'<li class="empty">No shifts recorded.</li>')+'</ul>')+
-    panel('Work record exceptions','','<div class="panelbody">'+(flags||'<p class="empty">No exceptions recorded.</p>')+'</div>')+'</div>';
+  const header=intro(inOffice()?'Shifts':'Shift',data.shift?'Clocked on since '+when.format(data.shift.inAt)+'.':'You’re clocked off.',controls);
+  const historyPanel=panel('Shift history','','<ul class="panelbody fleet-list">'+(history||'<li class="empty">No shifts recorded.</li>')+'</ul>');
+  return header+(inOffice()?historyPanel:sharing+'<div class="split">'+historyPanel+
+    panel('Work record exceptions','','<div class="panelbody">'+(flags||'<p class="empty">No exceptions recorded.</p>')+'</div>')+'</div>');
 }
 function fleetPage(){
   const open=(data.incidents||[]).filter(item=>item.status!=='resolved');
@@ -485,19 +448,18 @@ function fleetPage(){
       '<small>'+esc(item.fix?'Reported GPS · '+when.format(item.fix.at)+' · ±'+item.fix.accuracy+' m':'No GPS fix shared')+'</small>'+
       (last?'<small>'+esc(last.status+' by '+last.by)+(last.note?' · '+esc(last.note):'')+'</small>':'')+
       '</div><div class="actions">'+pill(item.status==='open'?'New':item.status==='acknowledged'?'Acknowledged':'Resolved',item.status==='open'?'amber':'')+
-      (item.fix&&item.status!=='resolved'?button('Show on map','map-focus',item.id,'link')+button('Copy GPS fix','copy-incident-fix',item.id,'link'):'')+
-      (item.status==='open'?button('Acknowledge','incident-ack',item.id,'primary'):item.status==='acknowledged'?button('Resolve report','incident-resolve',item.id):'')+'</div></article>';
+      (item.fix&&item.status!=='resolved'?button('Show on map','map-focus',item.id,'link')+button('Copy GPS fix','copy-incident-fix',item.id,'link'):'')+'</div></article>';
   }).join('');
-  return intro('Live driver map',data.previewOnly?'Fictional positions for testing dispatch and incident reports.':'Locations refresh as drivers share them. Check the timestamp before using a fix.')+
-    '<div id="fleet-incidents">'+panel('Driver incident reports',openCount?pill(openCount+' new','amber'):'','<div class="panelbody">'+(incidentCards||'<p class="empty">No incident reports.</p>')+'</div>')+'</div>'+
-    '<div class="split fleet-layout">'+fleetMapPanel(false)+'<div id="fleet-drivers">'+fleetDrivers(false)+'</div></div>';
+  return intro('Live map',data.previewOnly?'Sample driver locations and recorded routes.':'Locations refresh as drivers share them. Check the timestamp before using a fix.')+
+    '<div class="split fleet-layout">'+fleetMapPanel()+'<div id="fleet-drivers">'+fleetDrivers()+'</div></div>'+
+    '<div id="fleet-incidents">'+panel('Driver incident locations',openCount?pill(openCount+' new','amber'):'','<div class="panelbody">'+(incidentCards||'<p class="empty">No incident locations reported.</p>')+'</div>')+'</div>';
 }
-function fleetDrivers(compact){
+function fleetDrivers(){
   const drivers=data.people.filter(person=>person.role==='driver'&&person.active).sort((a,b)=>Number(b.clockedOn)-Number(a.clockedOn)||a.name.localeCompare(b.name)).map(person=>{
     const fix=data.livePositions?.[person.id];
     return '<li class="event"><div><button class="link" type="button" data-action="select-driver" data-id="'+esc(person.id)+'" aria-pressed="'+(selectedDriver===person.id)+'">'+esc(person.name)+'</button><small>'+esc(liveDescription(fix))+'</small></div>'+pill(person.clockedOn?'On shift':'Off shift',person.clockedOn?'green':'')+'</li>';
   }).join('');
-  return panel('Drivers',compact?button('Full map','page','live','link'):'','<ul class="panelbody fleet-list">'+(drivers||'<li class="empty">No active drivers.</li>')+'</ul>');
+  return panel('Drivers','','<ul class="panelbody fleet-list">'+(drivers||'<li class="empty">No active drivers.</li>')+'</ul>');
 }
 function fleetRouteSummary(){
   const job=fleetTrip&&jobById(fleetTrip.id),driver=person(selectedDriver),fix=data.livePositions?.[selectedDriver];
@@ -505,16 +467,19 @@ function fleetRouteSummary(){
   const trip=job?.trip,jobLocation=job?.location?'<small>Last town reported '+esc(job.location)+'</small>':'';
   const routeStatus=trip?.pointCount?mileage(trip)+(trip.endedAt?' · Completed route':' · Route so far'):
     job?.step>=2?'No route points received':'Delivery route starts at collection';
-  const maps=job?.collectionAddress&&job.deliveryAddress?'<a class="link action-link" href="'+esc(googleDirections(job.deliveryAddress,job.collectionAddress))+'" target="_blank" rel="noopener noreferrer">Plan in Google Maps</a>':'';
   return '<div class="map-selection"><div><strong>'+esc(job?job.car+' · '+job.id:driver.name)+'</strong><small>'+esc((job?name(job.driver)+' · ':'')+liveDescription(fix))+'</small>'+
     (job?'<small>'+esc(job.from+' → '+job.to+' · '+routeStatus)+'</small>'+jobLocation:'')+'</div><div class="actions">'+
-    (job?button('Job details','detail',job.id,'link')+maps:'')+button('Show fleet','clear-route','','link')+'</div></div>';
+    button('Show fleet','clear-route','','link')+'</div></div>';
 }
-function fleetMapPanel(compact){
-  const tools=[['Fit map','fit'],['Zoom in','in'],['Zoom out','out'],...(!compact?[['North','north'],['South','south'],['West','west'],['East','east']]:[])];
+function fleetRouteOptions(){
+  const routes=data.jobs.filter(job=>job.trip?.pointCount).sort((a,b)=>Number(a.step===4)-Number(b.step===4)||compareJobSchedule(b,a));
+  return '<option value="">Choose a delivery</option>'+routes.map(job=>'<option value="'+esc(job.id)+'">'+esc(job.id+' · '+job.car)+'</option>').join('');
+}
+function fleetMapPanel(){
+  const tools=[['Fit map','fit'],['Zoom in','in'],['Zoom out','out'],['North','north'],['South','south'],['West','west'],['East','east']];
   const legend='<div class="fleet-legend"><span class="legend-live">Live</span><span class="legend-last">Last known</span><span class="legend-route">Recorded route</span><span class="legend-incident">Incident</span></div>';
   const controls='<div class="actions map-controls">'+tools.map(([label,key])=>button(label,'map-view',key)).join('')+'</div>';
-  return panel(compact?'Live dispatch map':'Driver locations','', '<div id="fleet-route-summary">'+fleetRouteSummary()+'</div>'+
+  return panel('Driver locations','<label>Recorded route<select id="fleet-route">'+fleetRouteOptions()+'</select></label>','<div id="fleet-route-summary">'+fleetRouteSummary()+'</div>'+
     controls+'<canvas id="fleet-map" class="fleet-map" tabindex="0" aria-label="Driver map. Drag to pan, pinch or scroll to zoom. Keyboard arrow keys pan, plus and minus zoom."></canvas>'+
     '<div class="map-footer">'+legend+'<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></div>','fleet-panel');
 }
@@ -542,9 +507,6 @@ async function attachIncidentFix(){
   }catch(error){
     if(label.isConnected)label.textContent=locationFailure(error)+' You can still send the report.';
   }
-}
-function resolveIncident(id){
-  show('incident-resolve',id,'Resolve driver report',form('resolve-incident',hide('id',id)+area('Action taken','note','',700),'Mark resolved'));
 }
 function search(label){return '<div class="toolbar"><input class="filter" id="search" type="search" aria-label="'+label+'" placeholder="'+label+'" value="'+esc(query)+'"></div>'}
 function vehicleRows(){
@@ -601,22 +563,20 @@ function threadView(job){
   const messages=thread?.messages||[];
   const controls=inOffice()&&thread?.status!=='closed'?(!thread?.owner?button('Take conversation','claim',job.id,'link'):'')+button('Close conversation','close-chat',job.id,'link'):
     !inOffice()?button('Flag for dispatch','escalate',job.id,'link'):'';
-  return panel(job.id+' · '+job.car,button('Job details','detail',job.id,'link'),'<div class="panelbody"><p class="muted">'+esc(thread?.owner&&inOffice()?'Handled by '+name(thread.owner):thread?.status==='closed'?'Conversation closed':data.online?'Office available':'Office offline · leave a message')+'</p><div id="message-log" class="chat" aria-label="Messages" role="log">'+(messages.map(message=>'<div class="msg '+(message.side===(inOffice()?'office':'driver')?'mine':'')+'"><strong>'+esc(message.name)+'</strong> <small>'+esc(when.format(message.at))+'</small><p>'+esc(message.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+controls+'</div>'+form('send',hide('id',job.id)+area('Message','message','',1200),'Send message')+'</div>','inbox-thread');
+  return panel(job.id+' · '+job.car,inOffice()?'':button('Job details','detail',job.id,'link'),'<div class="panelbody"><p class="muted">'+esc(thread?.owner&&inOffice()?'Handled by '+name(thread.owner):thread?.status==='closed'?'Conversation closed':data.online?'Office available':'Office offline · leave a message')+'</p><div id="message-log" class="chat" aria-label="Messages" role="log">'+(messages.map(message=>'<div class="msg '+(message.side===(inOffice()?'office':'driver')?'mine':'')+'"><strong>'+esc(message.name)+'</strong> <small>'+esc(when.format(message.at))+'</small><p>'+esc(message.text)+'</p></div>').join('')||'<p class="muted">No messages yet.</p>')+'</div><div class="actions">'+controls+'</div>'+form('send',hide('id',job.id)+area('Message','message','',1200),'Send message')+'</div>','inbox-thread');
 }
 function teamPage(){
   const people=data.people.map(person=>{
     const editControl=manage()&&person.role!=='owner'&&(owner()||person.role!=='admin')?button('Edit account','staff',person.id,'link'):'';
     const override=person.role==='driver'?button(person.override?.until>Date.now()?'Edit pickup override':'Pickup override','override-driver',person.id,'link'):'';
     const records=owner()?'<details class="optional-fields"><summary>Records and settings</summary><div class="actions">'+
-      button('Activity','staff-activity',person.id,'link')+button('Pay','staff-pay',person.id,'link')+staffExportControl(person,'link')+
+      staffExportControl(person,'link')+
       staffExportControl(person,'link','json')+override+'</div></details>':'';
     return '<div class="event"><div><h3>'+esc(person.name)+'</h3><small>'+esc(roles[person.role])+'</small><div class="presence">'+
       pill(!person.active?'Access disabled':person.activeNow?'Active':'Inactive',person.active&&person.activeNow?'green':'')+
       (person.lastSeen?'<small>Last seen '+esc(date.format(person.lastSeen))+'</small>':'')+'</div>'+editControl+records+'</div></div>';
   }).join('');
-  return intro('Team','Manage access and find staff records.',
-    '<div class="actions">'+button('My shift','page','shifts','link')+button('Pay','page','pay')+(owner()?button('Recent activity','page','activity'):'')+
-    (manage()?button('+ Add staff','staff','','primary'):'')+'</div>')+
+  return intro('Team','Manage access and find staff records.',manage()?button('Add staff','staff','','primary'):'')+
     panel('Team directory','','<div class="panelbody">'+people+'</div>');
 }
 function staffExportPath(id,format){return '/api/staff-export?'+new URLSearchParams({staff:id,format})}
@@ -648,12 +608,29 @@ function payTable(title,headers,rows,empty){
     '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p class="empty">'+esc(empty)+'</p>');
 }
 function payPerson(){return owner()?person(payStaff)||data.people.find(member=>member.role!=='owner')||data.user:data.user}
+function mileageRows(){
+  return data.jobs.filter(matches).sort((a,b)=>Number(b.step===4)-Number(a.step===4)||compareJobSchedule(b,a)).map(job=>
+    '<tr><td><strong>'+esc(job.car)+'</strong><small>'+esc(job.id+' · '+job.plate)+'</small></td><td>'+esc(name(job.driver))+
+    '</td><td>'+status(job)+'</td><td>'+button('Record or edit mileage for '+job.id,'pay-mileage',job.id,'link')+'</td></tr>').join('')||
+    '<tr><td colspan="4" class="empty">No jobs match your search.</td></tr>';
+}
+function mileagePanel(){
+  const search='<label>Find a job<input type="search" id="mileage-search" value="'+esc(query)+'" placeholder="Vehicle, registration, job or driver"></label>';
+  const table='<div class="tablewrap" role="region" aria-label="Job mileage" tabindex="0"><table><thead><tr>'+
+    ['Vehicle','Driver','Status','Mileage'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody id="mileage-rows">'+mileageRows()+'</tbody></table></div>';
+  return panel('Job mileage','','<div class="section-filters">'+search+'</div>'+table);
+}
 function payPage(){
+  const tabs=inOffice()?'<div class="inbox-sections actions" role="group" aria-label="Payment sections">'+
+    [['estimates',owner()?'Pay estimates':'My pay'],['mileage','Job mileage']].map(([key,label])=>
+      '<button type="button" class="soft" data-action="payment-section" data-id="'+key+'" aria-pressed="'+(paySection===key)+'">'+label+'</button>').join('')+'</div>':'';
+  const header=intro(inOffice()?'Payments':'Pay and hours',owner()?'Manage rates, pay estimates and delivery mileage.':inOffice()?'Record delivery miles and review your own pay.':'Your recorded hours and estimated earnings before tax.');
+  if(inOffice()&&paySection==='mileage')return header+tabs+mileagePanel();
   const member=payPerson(),today=jobDate();
   payFrom||=today.slice(0,7)+'-01';payTo||=today;
   const staff=owner()?'<label>Staff member<select id="pay-staff">'+data.people.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(person=>'<option value="'+esc(person.id)+'" '+(person.id===member.id?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>':'';
   const filter='<div class="panelbody"><div id="pay-filters" class="form pay-filters">'+staff+field('From','payFrom',payFrom,'id="pay-from" type="date"')+field('To','payTo',payTo,'id="pay-to" type="date"')+button('Refresh','pay-refresh')+'</div></div>';
-  return intro('Pay and hours',owner()?'Rates, recorded hours and delivery earnings before tax.':'Your recorded hours and estimated earnings before tax.',owner()?staffExportControl(member,'soft'):'')+
+  return header+tabs+
     panel('Pay period',owner()?'<div class="actions">'+button('Set rate','pay-rate',member.id,'primary')+button('Record verified hours','pay-time',member.id)+button('Record proposed adjustment','pay-adjustment',member.id)+'</div>':'',filter)+
     '<div id="pay-results" class="pay-results">'+payResults()+'</div>';
 }
@@ -661,25 +638,27 @@ function payResults(){
   if(!payRecords)return '<p class="empty" role="status">Loading pay records…</p>';
   if(payRecords.error)return '<p class="activity-error" role="alert">'+esc(payRecords.error)+'</p>';
   const {rates,days,shifts,hourly,deliveries,adjustments,exceptions,withdrawnTime,pending,grossPence,recordedMs}=payRecords;
+  const deliveryPay=!inOffice()||payRecords.staff.role==='driver'||deliveries.length>0;
+  const hourlyPay=!inOffice()||payRecords.staff.role!=='driver'||hourly.length>0;
   const summary=[[priced(grossPence),'Priced work before tax'],[hoursWorked(recordedMs),'Closed recorded and verified hours'],[deliveries.length,'Completed delivery records'],[pending,'Pay lines needing review']];
   return '<div class="stats">'+summary.map(([value,label])=>'<div class="card"><div class="metric">'+esc(value)+'</div><small>'+esc(label)+'</small></div>').join('')+'</div>'+
-    payTable('Delivery pay',['Job and date','Miles and evidence','Rate','Amount'],deliveries.map(line=>[
+    (deliveryPay?payTable('Delivery pay',['Job and date','Miles and evidence','Rate','Amount'],deliveries.map(line=>[
       '<strong>'+esc(line.id+' · '+line.car)+'</strong><small>'+esc(line.day||'Completion date needed')+'</small>',
       '<strong>'+esc(line.miles==null?'Mileage needs review':line.miles.toFixed(2)+' mi')+'</strong><small>'+esc(line.source+(line.extraMiles==null?'':' · '+line.extraMiles.toFixed(2)+' extra mi'))+'</small>'+(line.reason?'<small>'+esc(line.reason)+'</small>':'')+
-        (owner()?button('Edit mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.')+
+        (owner()?button('Edit mileage','pay-mileage',line.id,'link'):''),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No completed deliveries for this period.'):'')+
     payTable('Daily hours',['Date','Total','Of which verified'],days.map(day=>[esc(day.day),esc(hoursWorked(day.duration)),esc(hoursWorked(day.verified))]),'No closed hours in this period.')+
     payTable('Shift records',['Record','Clocked on','Clocked off','Hours in period'],shifts.map(shift=>[
       esc(shift.id)+(shift.reason?'<small>'+esc('Verified by '+shift.by+' · '+shift.reason)+'</small>'+(owner()?button('Withdraw','pay-withdraw-time',shift.id,'link'):''):''),
       esc(date.format(shift.inAt)),shift.outAt?esc(date.format(shift.outAt)):pill('Open','amber'),shift.outAt?esc(hoursWorked(shift.recordedMs)):'—']), 'No shifts in this period.')+
     (withdrawnTime.length?payTable('Withdrawn time entries',['Record','Dates','Reason'],withdrawnTime.map(shift=>[esc(shift.id),esc(date.format(shift.inAt)+' → '+date.format(shift.outAt)),esc(shift.withdrawal.reason)]),''):'')+
-    payTable('Hourly pay',['Date','Shift','Hours','Rate','Amount'],hourly.map(line=>[esc(line.day),esc(line.shiftId),esc(hoursWorked(line.duration)),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No hourly pay lines in this period.')+
+    (hourlyPay?payTable('Hourly pay',['Date','Shift','Hours','Rate','Amount'],hourly.map(line=>[esc(line.day),esc(line.shiftId),esc(hoursWorked(line.duration)),esc(describeRate(line.rate)),esc(priced(line.pence))]),'No hourly pay lines in this period.'):'')+
     payTable('Proposed adjustments',['Date','Amount','Reason and authority','Status'],adjustments.map(item=>[esc(item.day),esc(priced(item.pence)),esc(item.reason)+(item.basis?'<small>'+esc(item.basis)+'</small>':'')+(item.flag?'<small>'+esc(item.flag)+'</small>':'')+'<small>'+esc('Recorded by '+item.by)+'</small>',
       item.withdrawal?pill('Withdrawn')+'<small>'+esc(item.withdrawal.reason)+'</small>':pill('Separate from gross','amber')+(owner()?button('Withdraw','pay-withdraw-adjustment',item.id,'link'):'')]),'No proposed adjustments in this period.')+
-    payTable('Work record exceptions',['Date','Exception','Review'],exceptions.map(flag=>[esc(date.format(flag.at)),esc(flag.kind)+(flag.jobId?'<small>'+esc(flag.jobId)+'</small>':''),flag.review?esc(flag.review.note):pill('Needs review','amber')+(owner()&&reviewById('work:'+flag.id)?button('Open review','open-review','work:'+flag.id,'link'):'')]),'No work record exceptions in this period.')+
+    payTable('Work record exceptions',['Date','Exception','Review'],exceptions.map(flag=>[esc(date.format(flag.at)),esc(flag.kind)+(flag.jobId?'<small>'+esc(flag.jobId)+'</small>':''),flag.review?esc(flag.review.note):pill('Needs review','amber')]),'No work record exceptions in this period.')+
     payTable('Rate history',['Effective date','Rate','Recorded by'],rates.slice().reverse().map(rate=>[esc(rate.from),esc(describeRate(rate)),esc(rate.by)+(rate.at?'<small>'+esc(date.format(rate.at))+'</small>':'')]),'No rates configured for this staff member.');
 }
 async function loadPay(){
-  if(page!=='pay'||!data)return;
+  if(page!=='pay'||!data||paySection==='mileage')return;
   const staff=payPerson().id,params=new URLSearchParams({staff,from:payFrom,to:payTo}),id=++payRequest;
   const results=root.querySelector('#pay-results');
   payRecords=null;
@@ -722,10 +701,9 @@ function payForm(kind,id){
       area('Reason for withdrawal','reason','',500,true),'Withdraw record'));
   }
 }
-async function jobMileage(id,from){
+async function jobMileage(id){
   const title='Job mileage · '+id;
-  const back=from==='job'?button('Back to job','detail',id,'link'):'';
-  show('pay-mileage',id,title,'<div class="form"><p role="status">Loading mileage…</p>'+back+'</div>');
+  show('pay-mileage',id,title,'<div class="form"><p role="status">Loading mileage…</p></div>');
   try{
     const details=await api('/api/job-mileage?'+new URLSearchParams({job:id}));
     if(modalKind!=='pay-mileage'||modalId!==id||!modal.open)return;
@@ -741,15 +719,15 @@ async function jobMileage(id,from){
     const dayField=details.completed?(details.completedDay?'<p class="muted">Delivered '+esc(details.completedDay)+'</p>':
       field('Verified delivery date','completedDay','','required type="date" max="'+jobDate()+'"')):'';
     const miles=recorded?.miles??(details.gpsUsable?details.gpsMiles:null);
-    show('pay-mileage',id,title,form('pay-mileage',hide('job',id)+hide('mileageRevision',details.revision)+hide('returnTo',from)+
+    show('pay-mileage',id,title,form('pay-mileage',hide('job',id)+hide('mileageRevision',details.revision)+
       payee+dayField+'<p class="muted">'+esc(gps)+'</p>'+latest+reassigned+history+
       field('Delivery miles','miles',miles?.toFixed(2)??'','required type="number" inputmode="decimal" step="0.01" min="0" max="99999.99"')+
       area('Reason for entering or changing mileage','reason','',500,true)+
-      '<p class="muted">'+(details.completed?'These miles are used for the driver’s pay estimate.':'These miles are used for the driver’s pay estimate once the job is delivered on this assignment.')+'</p>'+back,'Save mileage'));
+      '<p class="muted">'+(details.completed?'These miles are used for the driver’s pay estimate.':'These miles are used for the driver’s pay estimate once the job is delivered on this assignment.')+'</p>','Save mileage'));
     modal.querySelector('[name="completedDay"], [name="miles"]')?.focus();
   }catch(error){
     if(error.status===401){showLogin('Your session ended. Sign in again.');return}
-    if(modalKind==='pay-mileage'&&modalId===id&&modal.open)show('pay-mileage',id,title,'<div class="form"><p role="alert">'+esc(error.message)+'</p>'+back+'</div>');
+    if(modalKind==='pay-mileage'&&modalId===id&&modal.open)show('pay-mileage',id,title,'<div class="form"><p role="alert">'+esc(error.message)+'</p></div>');
   }
 }
 function resetActivity(){
@@ -868,8 +846,7 @@ function routeSummary(job){
   if(!job.trip)return '';
   const trip=job.trip;
   return '<div class="vehicle-info"><div><small>Delivery route</small><strong>'+esc(mileage(trip))+'</strong><small>'+
-    esc(trip.gaps?trip.gaps+' reporting '+(trip.gaps===1?'gap':'gaps'):trip.endedAt?'Completed delivery':'Collection logged · updates while sharing')+'</small></div>'+
-    (inOffice()&&trip.pointCount?'<div class="actions">'+button('View delivery route','view-trip',job.id,'link')+'</div>':'')+'</div>';
+    esc(trip.gaps?trip.gaps+' reporting '+(trip.gaps===1?'gap':'gaps'):trip.endedAt?'Completed delivery':'Collection logged · updates while sharing')+'</small></div></div>';
 }
 function handoverPhotoForm(job){
   return form('photo',hide('id',job.id)+'<label>Photo stage<select name="stage"><option>Collection</option><option '+(job.step>=3?'selected':'')+'>Delivery</option></select></label><label>Photo up to 3 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></label>','Upload photo');
@@ -925,37 +902,35 @@ function jobDetail(job){
   const warning=job.warning?'<p class="collection-alert" role="alert">'+esc(job.warning.text)+(job.warning.test?' Demo event.':'')+'</p>':'';
   const gps=activelyDriving&&job.step>0&&job.step<3?data.shift?'<div class="actions">'+pill(job.siteStatus,gpsJob===job.id?'green':'')+(canLocate()?button(gpsJob===job.id?'Stop collection monitoring':job.siteConfigured?'Start collection monitoring':'I’m at collection · start monitoring','gps',job.id):'')+(data.demo&&gpsJob!==job.id?button('Simulate arrival','arrive',job.id)+button('Simulate departure','leave',job.id):'')+'</div><small>Start monitoring at the collection address while parked. Keep Relay open for departure warnings.</small>':'<small>Clock on to use collection location monitoring.</small>':'';
   const override=owner()?button(job.override?.until>Date.now()?'Edit job override':'Job pickup override','override-job',job.id):'';
-  const staffOptions=inOffice()?button('Record or edit mileage','job-mileage',job.id,'link')+(hasAttention(job)?button('Resolve issue','resolve',job.id):'')+(hasAttention(job)||newestAttention(job)?button('Issue history','attention-history',job.id):'')+override:'';
   const actions=inOffice()?button('Edit job','edit',job.id,'primary'):activelyDriving?navigationLink(job)+button(nextDriverAction(job),'step',job.id)+button('Parked check-in','check',job.id,'link'):'';
   const photos=job.photos.length?'<div class="photos">'+job.photos.map(photo=>{
     return '<a href="'+esc(photoUrl(photo))+'" download="'+esc(job.id+'-'+photo.stage.toLowerCase()+'.'+photo.extension)+'"><img src="'+esc(photoUrl(photo))+'" alt="'+esc(photo.stage)+' evidence" loading="lazy">'+esc(photo.stage)+' · Download</a>';
   }).join('')+'</div>':'<small>No handover photos yet.</small>';
-  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+routeSummary(job)+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+button('Job messages','thread',job.id,'link')+'</div>'+
-    (staffOptions?'<details class="optional-fields"><summary>Mileage and review options</summary><div class="actions">'+staffOptions+'</div></details>':'')+pickup+gps+
+  show('detail',job.id,job.car,status(job)+' '+pill(job.id)+'<div class="form"><p><strong>'+esc(job.plate)+'</strong> · '+esc(name(job.driver))+'</p>'+addresses(job)+contactDetails(job)+(!inOffice()?routeSummary(job):'')+(job.notes?'<p>'+esc(job.notes)+'</p>':'')+(job.location?'<p><strong>Last report</strong> · '+esc(job.location)+(job.locationAt?' · '+esc(when.format(job.locationAt)):'')+'</p>':'')+(job.checkNote?'<p>'+esc(job.checkNote)+'</p>':'')+warning+'<div class="actions">'+actions+(inOffice()?override:button('Job messages','thread',job.id,'link'))+'</div>'+pickup+gps+
     '<div class="proof-head"><h3>Handover evidence</h3>'+(inOffice()?button('Download handover report','download-handover',job.id,'link'):button('Record handover','driver-handover',job.id,'link'))+'</div><div class="two">'+
     handoverStages.map(stage=>proofCard(job,stage)).join('')+'</div>'+photos+'</div>');
 }
 function vehicle(job){
   const history=data.jobs.filter(item=>item.plate.toUpperCase().replace(/\s/g,'')===job.plate.toUpperCase().replace(/\s/g,'')).sort((a,b)=>compareJobSchedule(b,a));
-  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+addresses(job)+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3><ul class="booking-list">'+
-    history.map(item=>'<li class="booking-row"><div><strong>'+esc(item.from+' → '+item.to)+'</strong><small>'+esc(item.workDate||item.id)+' · '+esc(name(item.driver))+'</small></div><div class="actions">'+status(item)+button('Open '+item.id,'detail',item.id,'link')+'</div></li>').join('')+'</ul></div>');
+  show('vehicle',job.id,job.plate+' · '+job.car,'<div class="form">'+addresses(job)+contactDetails(job)+'<div><small>Current or most recent driver</small>'+esc(name(job.driver))+'</div><h3>Movement history</h3><ul class="movement-list">'+
+    history.map(item=>'<li class="movement-row"><div><strong>'+esc(item.from+' → '+item.to)+'</strong><small>'+esc(item.workDate||item.id)+' · '+esc(name(item.driver))+'</small></div><div class="actions">'+status(item)+'</div></li>').join('')+'</ul></div>');
 }
-function edit(job,booking){
+function edit(job){
   if(!inOffice())return;
-  const draft=job||booking||{};
+  const draft=job||{};
   const drivers=data.people.filter(person=>person.role==='driver'&&(person.active||person.id===draft.driver));
   const driverField='<label>Driver<select name="driver" required><option value="">Select a driver</option>'+drivers.map(person=>'<option value="'+esc(person.id)+'" '+(person.id===draft.driver?'selected':'')+'>'+esc(person.name)+'</option>').join('')+'</select></label>';
-  const leg=(title,town,address,time,placeholder)=>'<div class="form customer-leg"><h3>'+title+'</h3>'+field('Town or city',town,draft[town])+
+  const leg=(title,town,address,time,placeholder)=>'<div class="form job-leg"><h3>'+title+'</h3>'+field('Town or city',town,draft[town])+
     area('Address and postcode',address,draft[address],500,!job||!!draft[address])+field('Time',time,draft[time]||placeholder,'type="time" required')+'</div>';
   const extra='<details class="optional-fields"><summary>Contacts and instructions</summary><div class="form">'+field('Client contact','clientContact',draft.clientContact,'maxlength="160"')+
     field('Collection contact','collectionContact',draft.collectionContact,'maxlength="160"')+field('Delivery contact','deliveryContact',draft.deliveryContact,'maxlength="160"')+
     area('Job instructions','notes',draft.notes)+'</div></details>';
-  show('edit',job?.id,booking?'Schedule '+booking.id:job?'Edit job':'New job',form('job',hide('id',job?.id)+hide('revision',job?.detailsRevision||0)+
-    (booking?hide('booking',booking.id):'')+'<div class="two">'+field('Vehicle','car',draft.car)+field('Registration','plate',draft.plate)+
-    field('Client','client',draft.client||booking?.name)+driverField+'</div>'+
+  show('edit',job?.id,job?'Edit job':'New job',form('job',hide('id',job?.id)+hide('revision',job?.detailsRevision||0)+
+    '<div class="two">'+field('Vehicle','car',draft.car)+field('Registration','plate',draft.plate)+
+    field('Client','client',draft.client)+driverField+'</div>'+
     field('Job date','workDate',draft.workDate||jobDate(),'type="date" required')+
     '<div class="two">'+leg('Collection','from','collectionAddress','pick','09:00')+leg('Delivery','to','deliveryAddress','due','12:00')+'</div>'+extra,
-    booking?'Schedule delivery':'Save job'));
+    'Save job'));
 }
 function staff(person){
   if(!manage())return;
@@ -1237,26 +1212,35 @@ function setThread(job){
   if(log)log.scrollTop=log.scrollHeight;
   if(innerWidth<=750)root.querySelector('.inbox-thread')?.scrollIntoView({block:'start'});
 }
+function updateList(selector,html){
+  const node=root.querySelector(selector),focused=document.activeElement;
+  if(!node||node.innerHTML===html)return;
+  const active=node.contains(focused)?focused.dataset:null;
+  node.innerHTML=html;
+  if(active)Array.from(node.querySelectorAll('button')).find(item=>item.dataset.action===active.action&&item.dataset.id===active.id)?.focus({preventScroll:true});
+}
+function syncFleetRoute(){
+  const select=root.querySelector('#fleet-route');
+  if(!select)return;
+  const options=fleetRouteOptions();
+  if(select.innerHTML!==options)select.innerHTML=options;
+  select.value=fleetTrip?.id||'';
+}
 function updateFleetPanels(){
-  const view=root.querySelector('#page-content'),focused=document.activeElement;
   const next=document.createElement('template');
-  next.innerHTML=page==='desk'?dispatchDesk():fleetPage();
-  const sections=['#fleet-drivers','#fleet-route-summary',...(page==='desk'?['#desk-shortcuts','#desk-counts','#desk-jobs','#desk-reviews']:['#fleet-incidents'])];
-  for(const selector of sections){
-    const node=view.querySelector(selector),replacement=next.content.querySelector(selector);
-    if(!node||!replacement||node.innerHTML===replacement.innerHTML)continue;
-    const active=node.contains(focused)?focused.dataset:null;
-    node.innerHTML=replacement.innerHTML;
-    if(active)Array.from(node.querySelectorAll('button')).find(item=>item.dataset.action===active.action&&item.dataset.id===active.id)?.focus({preventScroll:true});
+  next.innerHTML=fleetPage();
+  for(const selector of ['#fleet-drivers','#fleet-route-summary','#fleet-incidents']){
+    updateList(selector,next.content.querySelector(selector).innerHTML);
   }
-  for(const item of view.querySelectorAll('.desk-filters button'))item.setAttribute('aria-pressed',String(item.dataset.id===deskFilter));
+  syncFleetRoute();
   redrawFleet();
 }
 function updateView(force){
   const focused=document.activeElement;
   if(force||!root.querySelector('#page-content')){render();return}
   updateCues();
-  if(page==='pay')return;
+  if(page==='pay'){if(inOffice()&&paySection==='mileage')updateList('#mileage-rows',mileageRows());return}
+  if(page==='jobs'&&inOffice()){updateList('#office-job-rows',officeJobRows());return}
   if(page==='attention'){
     const rows=root.querySelector('#review-rows'),select=root.querySelector('#attention-filter');
     if(rows&&select){
@@ -1368,7 +1352,7 @@ async function refresh(force=false){
     const siteChanged=watchJob&&watchJob.siteStatus!==jobById(gpsJob)?.siteStatus;
     if(gpsJob&&(!watchJob||watchJob.step>=3||(watchJob.collectionRevision||0)!==gpsRevision))stopGPS();
     if(!snapshot.shift&&(liveTimer!==null||gpsJob)){stopLiveTracking();stopGPS()}
-    if(initial){page=notificationScreens.includes(initialScreen)?initialScreen:officeSnapshot?'desk':'jobs';firstSnapshot=false}
+    if(initial){page=notificationScreens.includes(initialScreen)?initialScreen:'jobs';paySection=officeSnapshot&&snapshot.user.role!=='owner'?'mileage':'estimates';firstSnapshot=false}
     data=snapshot;
     networkOnline=true;
     newMessages.forEach(message=>seen.add(message.id));
@@ -1438,21 +1422,13 @@ document.addEventListener('click',async event=>{
   try{
     switch(action){
       case 'page':setPage(id);break;
-      case 'booking-open':if(inOffice()&&bookingById(id))bookingDetail(bookingById(id));break;
-      case 'booking-schedule':if(inOffice()&&bookingById(id)?.status==='accepted')edit(null,bookingById(id));break;
       case 'open-review':openReview(id);break;
-      case 'review-job-record':if(inOffice()&&job&&modalKind==='review-case'){
-        const reviewId=modalId;
-        jobDetail(job);
-        modal.querySelector('.panelhead')?.insertAdjacentHTML('beforeend',button('Back to review','open-review',reviewId,'link'));
-      }break;
       case 'driver-prepare':if(!inOffice()){
         target.disabled=true;
         try{await prepareDriver(job)}finally{target.disabled=false}
       }break;
-      case 'review-bell':
-      case 'review-open':if(inOffice()){
-        attentionFilter=action==='review-bell'&&owner()&&reviewAlertItems().length?'escalated':'open';
+      case 'review-bell':if(inOffice()){
+        attentionFilter=owner()&&reviewAlertItems().length?'escalated':'open';
         setPage('attention');
       }break;
       case 'escalate-review':if(inOffice()&&!owner()){
@@ -1460,18 +1436,11 @@ document.addEventListener('click',async event=>{
         if(item&&!item.escalation)show('escalate-review',id,'Escalate to owner',form('escalate-review',hide('id',id)+
           '<p>'+esc(item.title)+(item.jobId?' · '+esc(item.jobId):'')+'</p>'+area('What does the owner need to review?','note','',500,true),'Send to owner'));
       }break;
-      case 'review-incident':if(inOffice()){
-        setPage('live');document.getElementById('incident-'+id)?.focus();
-      }break;
-      case 'staff-activity':if(owner()&&person(id)){
-        activityFilter=new URLSearchParams({staff:id});
-        if(person(id).activityHidden)activityFilter.set('hidden','1');
-        resetActivity();setPage('activity');
-      }break;
-      case 'staff-pay':if(owner()&&person(id)){payStaff=id;payRecords=null;setPage('pay')}break;
       case 'pay-refresh':await loadPay();break;
-      case 'job-mileage':if(inOffice()&&job)await jobMileage(id,'job');break;
-      case 'pay-mileage':if(owner())await jobMileage(id,'pay');break;
+      case 'payment-section':if(page==='pay'&&inOffice()&&['mileage','estimates'].includes(id)&&paySection!==id){
+        paySection=id;payRequest++;query='';render();root.querySelector('[data-action="payment-section"][aria-pressed="true"]')?.focus();await loadPay();
+      }break;
+      case 'pay-mileage':if(page==='pay'&&inOffice()&&job)await jobMileage(id);break;
       case 'pay-rate':
       case 'pay-time':
       case 'pay-adjustment':
@@ -1522,7 +1491,6 @@ document.addEventListener('click',async event=>{
       case 'clock-out':
         stopLiveTracking();stopGPS();await act('clock-out');notify('Clocked off.');
         break;
-      case 'review-shift-flag':if(inOffice())openReview('work:'+id);break;
       case 'report-incident':if(!inOffice())reportIncident();break;
       case 'attach-incident-fix':if(!inOffice()&&data.shift&&modalKind==='incident')await attachIncidentFix();break;
       case 'incident-ack':if(inOffice()){
@@ -1530,15 +1498,7 @@ document.addEventListener('click',async event=>{
         if(modalKind==='review-case')openReview(modalId);
         notify('Report acknowledged. The driver can see your response.');
       }break;
-      case 'incident-resolve':if(inOffice())resolveIncident(id);break;
       case 'map-view':if(inOffice()){fleetMapView(id);redrawFleet()}break;
-      case 'desk-filter':if(inOffice()&&page==='desk'&&Object.hasOwn(deskMatches,id)){deskFilter=id;updateFleetPanels()}break;
-      case 'desk-track':if(inOffice()&&job&&page==='desk'){
-        const pending=trackJob(job);
-        updateFleetPanels();
-        if(innerWidth<960)root.querySelector('#fleet-route-summary')?.scrollIntoView({block:'start'});
-        await pending;
-      }break;
       case 'select-driver':if(inOffice()){
         const next=data.jobs.filter(job=>job.driver===id&&job.step<4).sort(driverWorkOrder)[0];
         if(next){const pending=trackJob(next);updateFleetPanels();await pending}
@@ -1548,7 +1508,6 @@ document.addEventListener('click',async event=>{
           fleetMapView(fix?'focus':'fit',fix);updateFleetPanels();
         }
       }break;
-      case 'view-trip':if(inOffice()&&job){trackJob(job);setPage('live')}break;
       case 'clear-route':if(inOffice()){selectedDriver='';fleetTrip=null;fleetMapView('fit');updateFleetPanels();root.querySelector('#fleet-map')?.focus({preventScroll:true})}break;
       case 'map-focus':if(inOffice()){
         fleetMapView('focus',fleetPoints().find(point=>point.key===id));redrawFleet();
@@ -1623,16 +1582,10 @@ document.addEventListener('submit',async event=>{
     }
     if(kind==='report-incident'&&data.shift&&incidentFix&&Date.now()-incidentFix.at<120000)values.fix=incidentFix.point;
     if(kind==='pay-mileage'){
-      const {returnTo,...record}=values;
-      await act(kind,record);
-      if(returnTo==='job'){
-        if(modalKind==='pay-mileage'&&modalId===record.job&&modal.open)await jobMileage(record.job,'job');
-      }else{closeModal();await loadPay()}
-      notify('Mileage saved.');return;
+      await act(kind,values);
+      await loadPay();closeModal();notify('Mileage saved.');return;
     }
     await act(kind,values);
-    if(kind==='booking-quote'){bookingDetail(bookingById(values.booking));notify('Quote published.');return}
-    if(kind==='job'&&values.booking){bookingDetail(bookingById(values.booking));notify('Booking scheduled.');return}
     if(kind.startsWith('pay-')){closeModal();await loadPay();notify('Pay record saved.');return}
     if(['photo','handover','check','step'].includes(kind)){
       const job=jobById(values.id);
@@ -1660,15 +1613,23 @@ document.addEventListener('submit',async event=>{
   finally{submit.disabled=false}
 });
 root.addEventListener('input',event=>{
-  if(event.target.id==='desk-search'){
-    deskSearch=event.target.value;
-    root.querySelector('#desk-jobs').innerHTML=deskJobs();return;
-  }
-  if(event.target.id!=='search')return;
-  query=event.target.value;
-  root.querySelector('#search-results').innerHTML=vehicleRows();
+  const {id,value}=event.target;
+  if(!['office-jobs-search','mileage-search','search'].includes(id))return;
+  query=value;
+  if(id==='office-jobs-search')updateList('#office-job-rows',officeJobRows());
+  if(id==='mileage-search')updateList('#mileage-rows',mileageRows());
+  if(id==='search')updateList('#search-results',vehicleRows());
 });
 root.addEventListener('change',event=>{
+  if(event.target.id==='job-status'){
+    jobsFilter=event.target.value;updateList('#office-job-rows',officeJobRows());return;
+  }
+  if(event.target.id==='fleet-route'){
+    const job=jobById(event.target.value);
+    if(job)trackJob(job);
+    else{fleetTrip=null;selectedDriver='';fleetMapView('fit')}
+    updateFleetPanels();return;
+  }
   if(event.target.id==='inbox-filter'){inboxFilter=event.target.value;render();root.querySelector('#inbox-filter')?.focus()}
   if(event.target.id==='attention-filter'){attentionFilter=event.target.value;render();root.querySelector('#attention-filter')?.focus()}
   if(page==='activity'&&owner()&&event.target.closest('#activity-filters')){
