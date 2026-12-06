@@ -1,4 +1,4 @@
-const previewCache='relay-pages-preview-dispatch-v5';
+const previewCache='relay-pages-preview-internal-v1';
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(previewCache);
@@ -9,6 +9,7 @@ self.addEventListener('install',event=>{
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{
     await caches.delete('relay-pages-preview-fleet');
+    await caches.delete('relay-pages-preview-dispatch-v5');
     await self.clients.claim();
   })());
 });
