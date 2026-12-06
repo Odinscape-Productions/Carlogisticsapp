@@ -202,8 +202,11 @@
 .desk-job-actions { display:flex;gap:6px;flex-wrap:wrap;padding-top:6px }
 .desk-job-actions button,.desk-review .link { font-size:.78rem;min-height:35px }
 .desk-review h3 { margin-top:4px }
-.desk-grid .fleet-list { padding:2px 12px 8px;max-height:18rem;overflow:auto }
-.desk-map .fleet-map { height:clamp(325px,51vh,610px) }
+.desk-grid .fleet-list { padding:2px 12px 8px;max-height:11rem;overflow:auto }
+.desk-side .desk-list { max-height:19rem }
+.desk-map .fleet-map { height:clamp(305px,45vh,560px) }
+.desk-map .map-controls { padding-block:6px }
+.desk-map .map-controls button { min-height:34px;font-size:.78rem }
 .map-selection { padding:9px 12px;min-height:53px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.88rem }
 .map-selection > div:first-child { flex:1 1 16rem;min-width:0 }
 .map-selection > p { color:var(--muted) }
