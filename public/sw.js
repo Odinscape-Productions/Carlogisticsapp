@@ -1,9 +1,31 @@
-self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+const shellCache='relay-web-shell-2';
+const shellFiles=['/','/app.js','/desk.js','/fleet-map.js','/desk.css','/app.css','/designs.css','/manrope.woff2','/relay-road.webp','/relay-192.png','/relay-512.png','/manifest.webmanifest'];
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+  const cache=await caches.open(shellCache);
+  await cache.addAll(shellFiles);
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const name of await caches.keys())if(name.startsWith('relay-web-shell-')&&name!==shellCache)await caches.delete(name);
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch',event=>{
+  const u=new URL(event.request.url);
+  if(event.request.method!=='GET'||u.origin!==self.location.origin||!shellFiles.includes(u.pathname))return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(shellCache);
+    try{
+      const fresh=await fetch(event.request);
+      if(fresh.ok&&!fresh.redirected)await cache.put(u.pathname,fresh.clone()).catch(()=>{});
+      return fresh;
+    }catch{return await cache.match(u.pathname)||Response.error()}
+  })());
+});
 self.addEventListener('push',event=>{
   let message={};
   try{message=event.data?.json()||{}}catch{}
   const notice={
+    late:{body:'A delivery may be late. Open the assistant for details.',tag:'relay-arrival',screen:'assist'},
     pickup:{body:'A collection checklist needs attention. Open Relay when it is safe.',tag:'relay-collection',screen:'jobs'},
     delivery:{body:'Your assigned jobs have changed. Check Relay when parked.',tag:'relay-job-details',screen:'updates'},
     'office-review':{body:'A dispatch item needs your review.',tag:'relay-office-review',screen:'attention'},

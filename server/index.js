@@ -1,4 +1,8 @@
 import { createServer } from 'node:http';
+import {deskAction,deskView,inspectFields} from './operations.js';
+import {checkArrivals,newShare,trackingPage,scheduleNotice,sendPending,services,connect} from './services.js';
+import {security} from './security.js';
+import {snapshot} from './backup.js';
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { dirname, extname, join } from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -15,8 +19,8 @@ import { walkthroughJobs } from './walkthrough.js';
 import { matchTripToRoads, roadMatcherUrl, routeEvidence } from './routes.js';
 
 const assetsDir=fileURLToPath(new URL('../public/',import.meta.url));
-const assets=new Map([['/','index.html'],...['app.js','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png','relay-road.webp'].map(file=>['/'+file,file])]);
-const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp'};
+const assets=new Map([['/','index.html'],...['manrope.woff2','Manrope-OFL.txt','app.js','desk.js','desk.css','fleet-map.js','app.css','designs.css','sw.js','manifest.webmanifest','relay-192.png','relay-512.png','relay-road.webp'].map(file=>['/'+file,file])]);
+const assetTypes={'.woff2':'font/woff2','.txt':'text/plain','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp'};
 const sessionAge=12*60*60_000;
 const photoLimit=3*1024*1024;
 const jsonLimit=photoLimit*4/3+4096;
@@ -101,6 +105,24 @@ export function makeRelay(options){
     CREATE INDEX IF NOT EXISTS activity_target ON activity(targetId,id);
     CREATE INDEX IF NOT EXISTS activity_day ON activity(day,id);
   `);
+  const env=options.integrations||{};
+  const auth=security(db,verify,secure);
+  db.exec('CREATE TABLE IF NOT EXISTS submitted(actor TEXT,ref TEXT,PRIMARY KEY(actor,ref))');
+  const features=services(env);
+  const estimates=new Map();
+  let estimating=false;
+  const etaTimer=features.routes&&env.RELAY_AUTO_ETA==='true'?setInterval(async()=>{
+    if(estimating)return;
+    estimating=true;
+    try{await checkArrivals(state(),env,estimates,dispatchPush)}finally{estimating=false}
+  },60000):null;
+  etaTimer?.unref();
+  const throttle=new Map();
+  function limited(key,max){
+    const now=Date.now(),entry=throttle.get(key);
+    if(!entry||entry.until<now)throttle.set(key,{count:1,until:now+60000});
+    else requireThat(++entry.count<=max,'Wait a minute before trying again.',429);
+  }
   const load=db.prepare('SELECT json FROM workspace WHERE id=1');
   const save=db.prepare('UPDATE workspace SET json=? WHERE id=1');
   const fallbackHash=hashPassword(randomBytes(32).toString('hex'));
@@ -162,6 +184,25 @@ export function makeRelay(options){
   }
   const reviewTimer=setInterval(checkReviewClock,15_000);
   reviewTimer.unref();
+  let busy=false;
+  const notices=setInterval(async()=>{
+    if(!features.messages||busy)return;
+    busy=true;
+    try{await sendPending(state,update,env)}catch{console.error('Check message queue')}finally{busy=false}
+  },15000);
+  notices.unref();
+  const folder=options.backups;
+  const saveBackup=()=>{
+    const last=db.prepare("SELECT value FROM service_settings WHERE key='last_snapshot'").get()?.value;
+    if(last&&Date.now()-Number(last)<86400000)return;
+    try{
+      snapshot(db,folder);
+      db.prepare("INSERT OR REPLACE INTO service_settings VALUES('last_snapshot',?)").run(String(Date.now()));
+    }catch{console.error('Backup failed. Check storage.')}
+  };
+  const backups=folder?setInterval(saveBackup,3600000):null;
+  backups?.unref();
+  if(folder)saveBackup();
 
   function queryActivity(workspace,query){
     const conditions=[],params=[];
@@ -231,6 +272,7 @@ export function makeRelay(options){
     const fields={name,login,role:input.role,active:current?(owner?input.active===true:current.active):true};
     if(password)fields.passwordHash=hashPassword(password);
     if(current){
+      if(!fields.active||password||current.role!==fields.role)auth.forget(current.id);
       if(!fields.active||password||current.role!==fields.role)db.prepare('DELETE FROM sessions WHERE actor=?').run(current.id);
       if(!fields.active)db.prepare('UPDATE presence SET closed=1 WHERE actor=?').run(current.id);
       if(!fields.active||password||current.role!==fields.role)db.prepare('DELETE FROM push_devices WHERE actor=?').run(current.id);
@@ -244,7 +286,7 @@ export function makeRelay(options){
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('Permissions-Policy','geolocation=(self), camera=(self)');
-    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
     try{
       const url=new URL(req.url,'http://relay.invalid'),route=url.pathname;
       if(req.method==='GET'&&assets.has(route)){
@@ -253,6 +295,10 @@ export function makeRelay(options){
         res.end(file==='relay-road.webp'?Buffer.from(readFileSync(join(assetsDir,file+'.base64'),'utf8'),'base64'):readFileSync(join(assetsDir,file)));return;
       }
       if(req.method==='GET'&&route==='/health'){response(res,200,{ok:true});return}
+      if(req.method==='GET'&&/^\/track\/[a-f0-9]{64}$/.test(route)){
+        const html=trackingPage(state(),route.slice(7));
+        res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});res.end(html);return;
+      }
       const token=digest(cookieToken(req));
       if(req.method==='POST')
         requireThat(req.headers.origin===origin||(options.development&&req.headers.origin==='http://'+req.headers.host),'Request origin could not be verified.',403);
@@ -266,17 +312,18 @@ export function makeRelay(options){
         requireThat(count.number<30,'Too many sign-in attempts. Try again in five minutes.',429);
         const user=state().users.find(person=>person.login===login&&person.active);
         const matches=verify(password,user?.passwordHash||fallbackHash);
-        if(!user||!matches){
+        if(!user||!matches||!auth.challenge(user,input,req,res,now)){
           count.number++;attempts.set(rateKey,count);
           requireThat(false,'Username or password is incorrect.',401);
         }
         const value=randomBytes(32).toString('base64url');
+        auth.register(digest(value),req,now);
         db.prepare('DELETE FROM sessions WHERE expires<=? OR token=?').run(now,token);
         db.prepare('DELETE FROM push_devices WHERE token NOT IN (SELECT token FROM sessions)').run();
         db.prepare('DELETE FROM presence WHERE updated<?').run(now-30*24*60*60_000);
         db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(value),user.id,now+sessionAge);
         update(workspace=>logEvent(workspace,user,'Signed in'));
-        response(res,200,{ok:true},{'Set-Cookie':cookie(value,sessionAge/1000)});return;
+        response(res,200,{ok:true},{'Set-Cookie':res.getHeader?.('Set-Cookie')?[cookie(value,sessionAge/1000),res.getHeader('Set-Cookie')]:cookie(value,sessionAge/1000)});return;
       }
       if(req.method==='POST'&&route==='/api/logout'){
         try{
@@ -294,7 +341,24 @@ export function makeRelay(options){
       if(req.method==='GET'&&route==='/api/state'){
         const workspace=state(),actor=actorFor(workspace,token);
         if(actor.role==='owner')workspace.audit=recentActivity.all().map(activityRow);
-        response(res,200,{...viewFor(workspace,actor,presence()),pushKey:secure?keys.publicKey:null});return;
+        const eta=Object.fromEntries([...estimates].filter(([id,x])=>Date.now()-x.at<360000&&workspace.jobs.some(j=>j.id===id&&j.driver===x.driver&&j.step===x.step&&j.detailsRevision===x.revision&&(office(actor)||actor.id===j.driver))));
+        response(res,200,{...viewFor(workspace,actor,presence()),eta,desk:deskView(workspace,actor),features,security:{...auth.info(actor),expires:db.prepare('SELECT expires FROM sessions WHERE token=?').get(token).expires},pushKey:secure?keys.publicKey:null});return;
+      }
+      if(req.method==='POST'&&['/api/security','/api/share','/api/connect','/api/receipt'].includes(route)){
+        const input=await readBody(req),ws=state(),actor=actorFor(ws,token);
+        limited(actor.id+route,route==='/api/security'?12:35);
+        if(route==='/api/receipt'){
+          const item=ws.desk?.expenses?.find(x=>x.uid===input.id);
+          requireThat(item&&(office(actor)||item.actor===actor.id),'Receipt unavailable.',404);
+          response(res,200,{receipt:item.receipt});return;
+        }
+        if(route==='/api/connect'){
+          const output=await connect(ws,actor,input,env,(id,job)=>photoFile.get(id,job));
+          update(s=>logEvent(s,actorFor(s,token),'Used integration '+input.type,text(input.id,100)));
+          response(res,200,output);return;
+        }
+        const output=update(s=>route==='/api/security'?auth.run(s,actor,token,input,Date.now()):newShare(s,actor,input,env));
+        response(res,200,output);return;
       }
       if(req.method==='GET'&&route==='/api/activity'){
         const workspace=state(),actor=actorFor(workspace,token);
@@ -381,6 +445,15 @@ export function makeRelay(options){
         }
         const pushEvents=update(workspace=>{
           const actor=actorFor(workspace,token);
+          if(input.ref!=null){
+            requireThat(typeof input.ref==='string'&&/^[a-f0-9-]{36}$/.test(input.ref)&&input.actor===actor.id,'Check your pending upload.',409);
+            if(!db.prepare('INSERT OR IGNORE INTO submitted VALUES(?,?)').run(actor.id,input.ref).changes)return [];
+            if(input.id&&['step','handover','photo','check','desk-expense'].includes(input.action))
+              requireThat((allowedJob(workspace,actor,input.id).detailsRevision||0)===input.savedRevision,'Job changed. Check this upload with dispatch.',409);
+          }
+          if(typeof input.action==='string'&&input.action.startsWith('desk-')){
+            const event=deskAction(workspace,actor,input);return event?[event]:[];
+          }
           if(input.action==='staff'){staff(workspace,actor,input);return []}
           if(typeof input.action==='string'&&input.action.startsWith('pay-')){applyPayAction(workspace,actor,input,Date.now());return []}
           if(input.action==='photo'){
@@ -391,7 +464,7 @@ export function makeRelay(options){
             const id=randomUUID();
             db.prepare('INSERT INTO photos VALUES(?,?,?,?)').run(id,job.id,file.type,file.bytes);
             const at=Date.now();
-            job.photos.push({id,stage:input.stage,at,actorId:actor.id,extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
+            job.photos.push({id,zone:inspectFields(input),stage:input.stage,at,actorId:actor.id,extension:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type]});
             clearCompletedWarning(workspace,job,actor,actor,at);
             logEvent(workspace,actor,'Attached '+input.stage.toLowerCase()+' photo',job.id,at,{detail:{photoId:id}});
             return [];
@@ -402,6 +475,11 @@ export function makeRelay(options){
           const affected=workspace.jobs.find(job=>job.id===input.id);
           const previousWarning=affected?.warning;
           const actionNotice=applyAction(workspace,actor,input,now);
+          if(input.action==='step')scheduleNotice(workspace,input.id,now);
+          if(input.action==='job'&&workspace.desk?.shares?.[input.id]&&affected.detailsRevision!==workspace.desk.shares[input.id].revision){
+            delete workspace.desk.shares[input.id];
+            workspace.desk.pending=(workspace.desk.pending||[]).filter(x=>x.id!==input.id);
+          }
           const newReview=previousReviews&&reviewItems(workspace,now,false).some(item=>!item.resolved&&!previousReviews.has(item.id));
           const newWarning=input.action!=='undo-issue'&&affected?.warning&&affected.warning!==previousWarning;
           if(newReview||newWarning)events.push({kind:'office-review',recipients:officeReviewRecipients(workspace)});
@@ -422,7 +500,7 @@ export function makeRelay(options){
       else res.end();
     }
   };
-  return {server:createServer(listener),close:()=>{clearInterval(reviewTimer);db.close()}};
+  return {server:createServer(listener),close:()=>{clearInterval(reviewTimer);clearInterval(etaTimer);clearInterval(notices);clearInterval(backups);db.close()}};
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
@@ -434,7 +512,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
     dbPath:join(process.env.RELAY_DATA_DIR||'data','relay.sqlite'),origin,secure:production,development:!production,
     ownerLogin:(process.env.RELAY_OWNER_LOGIN||'').toLowerCase(),ownerPassword:process.env.RELAY_OWNER_PASSWORD,ownerName:process.env.RELAY_OWNER_NAME,
     demo:process.env.RELAY_DEMO==='true',demoPassword:process.env.RELAY_DEMO_PASSWORD,pushContact:process.env.RELAY_PUSH_CONTACT,
-    roadMatcher:process.env.RELAY_OSRM_URL
+    roadMatcher:process.env.RELAY_OSRM_URL,integrations:process.env,backups:process.env.RELAY_BACKUP_DIR||join(process.env.RELAY_DATA_DIR||'data','snapshots')
   });
   server.listen(port,'0.0.0.0',()=>console.log('Relay Dispatch is listening on port '+port));
 }

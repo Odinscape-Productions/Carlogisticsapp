@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {checkDuplicate,inspectRecord} from './operations.js';
 
 export const stages=['Assigned','On way to collect','Collected','In transit','Delivered'];
 export const handoverConditions=['No visible damage','Existing damage noted','New damage noted','Condition not checked'];
@@ -137,6 +138,7 @@ function addJobUpdate(state,recipient,job,kind,actor,changes,now){
 export function editJob(state,user,input,now){
   requireThat(office(user),'Office access required.',403);
   const original=input.id?allowedJob(state,user,input.id):null;
+  if(input.unstarted)requireThat(original?.step===0,'Job has already started.',409);
   if(original&&input.revision!==undefined)requireThat(input.revision===(original.detailsRevision||0),'Job details changed. Reopen the job and try again.',409);
   const fields=Object.fromEntries(Object.keys(jobFields).map(key=>{
     const address=key.endsWith('Address');
@@ -436,7 +438,7 @@ function fleetAction(state,user,input,now){
     case 'report-incident':{
       requireThat(isDriver,'Only drivers can send incident reports.',403);
       const kind=input.kind,details=text(input.details,700),where=text(input.where,300);
-      requireThat(['Breakdown','Stranded','Other urgent help'].includes(kind),'Choose the type of help you need.');
+      requireThat(['Breakdown','Stranded','Collision','Unsafe vehicle','Aggression','Wrong address','Vehicle unavailable','Medical emergency','Other urgent help'].includes(kind),'Choose the type of help you need.');
       requireThat(!incidents.some(incident=>incident.driver===user.id&&incident.status!=='resolved'),'The office already has an open report for you.',409);
       const job=input.jobId?allowedJob(state,user,input.jobId):null;
       const last=positions[user.id];
@@ -492,7 +494,7 @@ export function applyAction(state,user,input,now=Date.now()){
   }
   if(['clock-in','clock-out','review-work-flag'].includes(action))return workAction(state,user,input,now);
   if(['live-position','live-stop','report-incident','acknowledge-incident','resolve-incident'].includes(action))return fleetAction(state,user,input,now);
-  if(action==='job')return editJob(state,user,input,now);
+  if(action==='job'){checkDuplicate(state,input);return editJob(state,user,input,now)}
   if(action==='read-job-update'){
     requireThat(!office(user),'Driver access required.',403);
     const update=state.jobUpdates?.[user.id]?.find(item=>item.id===input.updateId);
@@ -535,7 +537,7 @@ export function applyAction(state,user,input,now=Date.now()){
       requireThat(!odometerText||/^\d{1,7}$/.test(odometerText),'Enter the odometer in whole miles.');
       const entries=((job.handovers??={})[stage]??=[]);
       requireThat(entries.length<20,'This handover has reached its maximum number of corrections.',409);
-      entries.push({signedBy,note,odometer:odometerText?Number(odometerText):null,condition:input.condition,by:user.name,at:now});
+      entries.push({...inspectRecord(input),signedBy,note,odometer:odometerText?Number(odometerText):null,condition:input.condition,by:user.name,at:now});
       logEvent(state,user,'Recorded '+stage.toLowerCase()+' handover',job.id,now);
       break;
     }

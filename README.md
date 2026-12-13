@@ -1,5 +1,7 @@
 # Relay Dispatch
 
+Open **Assistant** for briefings, journey planning, costs, availability, alerts and tools. See [the web pilot guide](PILOT.md) for a walkthrough, optional integrations, offline behaviour and recovery instructions.
+
 Relay Dispatch coordinates driveaway vehicle deliveries in a staff workspace. Office staff and owners land on **Jobs**. **Live map**, **Vehicles**, **Inbox**, **Reviews**, **Shifts**, **Payments** and **Team** each have a dedicated section. Owners also have **Activity**. Drivers use **Jobs**, **Inbox** and **Shift**.
 
 The [staff walkthrough](https://odinscape-productions.github.io/Carlogisticsapp/) contains fictional staff, vehicle records and jobs. Sample routes use real public locations, including Doncaster station, Sheffield station and BCA Leeds.

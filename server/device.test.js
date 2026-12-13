@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
-const domain=read('./domain.js').replace(/^import .*\n/,'').replace(/^export /gm,'');
-const reportModules=['pay','activity','staff-report','walkthrough','routes'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
+const domain=read('./domain.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'');
+const reportModules=['pay','activity','staff-report','walkthrough','routes','operations'].map(name=>read('./'+name+'.js').replace(/^import .*\n/gm,'').replace(/^export /gm,'')).join('\n');
 const map=read('../public/fleet-map.js').replace(/^export /gm,'');
-const previewSource='{\n'+domain+'\n'+reportModules+'\n'+read('../preview/sample-routes.js')+'\n'+read('../preview/adapter.js')+'\n}\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/,'');
+const previewSource='{\n'+domain+'\n'+reportModules+'\n'+read('../preview/sample-routes.js')+'\n'+read('../preview/adapter.js')+'\n}\n' +read('../public/desk.js').replace(/^export /gm,'')+'\n'+map+'\n'+read('../public/app.js').replace(/^import .*\n/gm,'');
 const coords={latitude:53.4412,longitude:-1.6283,accuracy:10};
 
 test('fleet map fits the viewport to the driver locations',()=>{
@@ -57,7 +57,7 @@ function browser(storage,{notification='default',locationDenied=false,mobile=fal
     back(){if(index>0)events.popstate({state:entries[--index]})}};
   const registration={showNotification:async(title,options)=>notices.push({title,...options})};
   const client=runInNewContext(previewSource+
-    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,driverJobs,navigationLink,show,closeModal,fixAtTime,speedLabel});',{
+    '\n({api,refresh,enableNotifications,disableNotifications,permissionSetup,devicePage,requestLocation,toggleGPS,jobById,setPage,driverJobs,navigationLink,show,closeModal,kit,fixAtTime,speedLabel,jobDate,dayLabel,deliveryEvidence,handoverForm,step,board(filter,driver="",day="",search="",mode="list"){jobsFilter=filter;boardDriver=driver;boardDay=day;query=boardQuery=search;boardView=mode;return boardOutput(boardScope())}});',{
     document:{hidden:false,querySelector:selector=>({'#root':root,'#modal':modal,'#toast':toast}[selector]),activeElement:null,addEventListener(){},hasFocus:()=>false},
     window:{addEventListener:(type,fn)=>events[type]=fn},history,navigator:{
       onLine:true,
@@ -85,6 +85,83 @@ function browser(storage,{notification='default',locationDenied=false,mobile=fal
     }
   };
 }
+
+test('assistant uses permitted jobs and highlights a missed connection',async()=>{
+  const {client,signIn,root}=browser(new Map());
+  await signIn('driver');
+  client.setPage('assist');
+  assert.match(root.innerHTML,/Relay assistant/);
+  assert.match(client.kit.respond('Onward travel'),/Leeds → Hull.*125 min/);
+  assert.doesNotMatch(client.kit.respond('Brief me today'),/RL-1043/);
+  assert.match(client.kit.respond('Check RL-1043'),/No matching job/);
+  assert.match(client.kit.respond('Check proof RL-1042'),/no confirmation/);
+  const office=browser(new Map());await office.signIn('office');
+  await office.client.api('/api/action',{action:'desk-plan',id:'RL-1045',revision:0,mode:'Rail',minutes:300,fare:'20.30'});
+  await office.client.refresh(true);
+  assert.match(office.client.kit.respond('What is at risk?'),/Connection short by 30 min/);
+  assert.match(office.client.kit.respond('Show profit'),/restricted to the owner/);
+  const boss=browser(new Map());await boss.signIn('owner');
+  assert.match(boss.client.kit.respond('Show profit'),/£62.70/);
+  assert.equal(boss.client.kit.rank(boss.client.jobById('RL-1045')).length,2);
+});
+
+test('CSV parser recognises quoted addresses and rejects ambiguous sheets',async()=>{
+  const {client,signIn}=browser(new Map());
+  await signIn('office');
+  const header='car,plate,client,driver,workDate,from,collectionAddress,pick,to,deliveryAddress,due,notes';
+  const row='Golf,TEST01,Sample,Sam Dixon,2027-01-02,Leeds,"Number 1, Leeds",11:00,York,Station,12:00,"Bring ""keys"""';
+  const result=client.kit.parseCSV(header+'\n'+row);
+  assert.equal(result[0].driver,'jamie');
+  assert.equal(result[0].notes,'Bring "keys"');
+  assert.throws(()=>client.kit.parseCSV(row));
+});
+
+test('board combines driver, date, registration, client and status filters and restores the search',async()=>{
+  const {client,signIn,root}=browser(new Map());
+  await signIn('office');
+  const day=client.jobDate();
+  const result=client.board('open','jamie',day,'skoda TRN742 leeds');
+  assert.match(result,/Open RL-1042/);
+  assert.doesNotMatch(result,/Open RL-104[345]/);
+  client.setPage('vehicles');
+  client.setPage('jobs');
+  assert.match(root.innerHTML,/value="skoda TRN742 leeds"/);
+  assert.match(root.innerHTML,/Open RL-1042/);
+  assert.match(client.board('flagged'),/Open RL-1043/);
+  assert.match(client.board('flagged','jamie'),/No matching jobs/);
+  assert.match(client.board('delivered','taylor','','Calder'),/Open RL-1044/);
+  assert.match(client.board('delivered','taylor',day),/No matching jobs/);
+  assert.equal(client.dayLabel('2026-15-13'),'');
+});
+
+test('schedule orders both legs by time and preserves job links and issue markers',async()=>{
+  const {client,signIn}=browser(new Map());
+  await signIn('owner');
+  const html=client.board('open','','','','timeline');
+  assert.match(html,/6 scheduled stops/);
+  assert.deepEqual([...html.matchAll(/class="time">([^<]+)/g)].map(item=>item[1]),['09:00','10:15','11:00','13:15','15:30','18:00']);
+  assert.equal(html.match(/data-id="RL-1043"/g)?.length,2);
+  assert.match(html,/Needs attention/);
+  assert.doesNotMatch(html,/RL-1044/);
+  assert.match(client.board('transit','','','','timeline'),/2 scheduled stops/);
+});
+
+test('delivery reminder counts only delivery evidence and links to the correct form',async()=>{
+  const {client,modal,signIn}=browser(new Map());
+  await signIn('driver');
+  const job=client.jobById('RL-1042');
+  const sample={...job,photos:[{stage:'Collection'}],handovers:{Collection:[{}]}};
+  client.step(sample);
+  assert.match(modal.innerHTML,/Missing handover confirmation and condition photo/);
+  assert.match(modal.innerHTML,/data-action="driver-handover" data-id="RL-1042"/);
+  client.handoverForm(sample);
+  assert.match(modal.innerHTML,/<option selected>Delivery/);
+  sample.handovers.Delivery=[{}];
+  assert.deepEqual([...client.deliveryEvidence(sample)],['condition photo']);
+  sample.photos.push({stage:'Delivery'});
+  client.step(sample);
+  assert.doesNotMatch(modal.innerHTML,/Missing handover|Before you leave/);
+});
 
 test('mobile Back closes a dialog, restores the previous screen and stays on the Jobs hub',async()=>{
   const {client,modal,history,root,signIn}=browser(new Map(),{mobile:true});

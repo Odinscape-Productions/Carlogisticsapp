@@ -1,0 +1,115 @@
+.dk-header,.dk-panel>header,.dk-item,.dk-actions,.dk-tabs,.dk-chips,.dk-bar,.dk-connect,.dk-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dk-header,.dk-panel>header,.dk-item{justify-content:space-between}
+.dk-header{scroll-margin-top:74px}
+.dk-panel>header,.dk-item,.dk-panel>.form,.dk-panel>details,.dk-panel>.dk-bar,.dk-empty,.dk-answer{padding:16px 20px}
+.dk-panel>header{border-bottom:1px solid var(--line)}
+.dk-panel h2{font-size:1.05rem}
+.dk-item+.dk-item,.dk-panel>.form,.dk-panel>details{border-top:1px solid var(--line)}
+.dk-panel details summary{margin-bottom:10px}
+.dk-panel .dk-item,.dk-empty,.dk-panel>header,.dk-print{overflow-wrap:anywhere;font-size:.91rem}
+.dk-item>div:first-child{flex:1;min-width:min(155px,100%)}
+.dk-item small,.dk-empty,.dk-proof{font-size:.84rem;line-height:1.5;color:var(--muted)}
+.dk-item small{display:block;margin-top:3px}
+.dk-item button,.dk-bar button,.dk-bar a,.dk-header button,.dk-panel>header button{font-size:.85rem;min-height:41px;padding:10px 14px}
+.dk-stack,.dk-inspect[open]{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dk-tabs{gap:5px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.dk-tabs button{border:0;font-weight:700;color:var(--muted);font-size:.9rem;background:transparent;border-radius:9px;padding:11px 15px}
+.dk-tabs button[aria-pressed=true],.dk-tabs button:hover{background:#d4f2e7;color:#105347}
+.dk-hero{background:radial-gradient(ellipse at 100% 0,#236859 0,transparent 64%),linear-gradient(120deg,#102d36,#103a3f);color:white;border-radius:18px;padding:clamp(20px,3vw,38px)}
+.dk-title{font-weight:750;font-size:.84rem;color:#99efcf}
+.dk-title .glyph{width:22px;height:22px}
+.dk-hero h2{color:white;letter-spacing:-.04em;font-size:clamp(1.4rem,2.4vw,2rem);margin:18px 0 6px}
+.dk-hero p{color:#cce5e4;font-size:.94rem}
+.dk-hero small{color:#bbd4d5;display:block;margin-top:15px;font-size:.77rem}
+.dk-hero form{background:white;border-radius:12px;display:flex;align-items:center;gap:5px;padding:5px;margin:20px 0 12px}
+.dk-hero form input{background:white;color:#102d36;min-width:0;flex:1;border:0;box-shadow:none}
+.dk-hero form button{border:0;font-weight:800;padding:13px 18px;background:#99efcf;color:#103d38;border-radius:9px;white-space:nowrap}
+.dk-chips{gap:7px}
+.dk-chips .soft{background:#ffffff09;color:white;border:1px solid #ffffff4a;font-size:.83rem;padding:8px 12px;border-radius:30px}
+.dk-chips button:hover{background:#ffffff22}
+.dk-answer p,.dk-response,.dk-print p{white-space:pre-line;line-height:1.6;margin-top:12px}
+.dk-answer .soft{float:right}
+.dk-cols,.dk-metrics,.dk-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start}
+.dk-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.dk-metrics div{background:var(--paper);padding:16px;border:1px solid var(--line);border-radius:13px}
+.dk-metrics strong{font-size:1.7rem;display:block}
+.dk-connect{font-size:.84rem;color:var(--muted);padding:12px 20px;background:#f3f8f6}
+.dk-move[draggable=true]{cursor:grab}
+.dk-warning{box-shadow:inset 3px 0 #dc8836}
+.dk-warning small,.dk-hint{color:#925112}
+.dk-bar{align-items:end}
+.dk-bar label{display:grid;gap:7px;font-size:.84rem;font-weight:700;flex:1;min-width:min(150px,100%)}
+.dk-bar :is(select,input),[data-find],[data-filter]{width:100%;padding:11px;border-radius:9px;color:var(--ink);border:1px solid var(--line);background-color:var(--paper);min-height:43px;min-width:0}
+.dk-bar select{padding-right:34px}
+.dk-hero form input{min-height:42px;padding:9px 13px;border-radius:10px}
+.dk-metrics strong{letter-spacing:-.04em}
+.dk-header button,.dk-tabs button,.dk-hero button{cursor:pointer}
+
+.dk-panel input[data-filter]{display:block;margin:15px;width:calc(100% - 30px)}
+.dk-pair{padding:10px;overflow-wrap:anywhere}
+.dk-pair img,.dk-receipt{width:100%;border-radius:10px;margin-top:10px}
+.dk-inspect{padding:12px;border:1px solid var(--line);border-radius:10px}
+.dk-inspect p,.dk-proof p{margin:5px 0}
+.dk-car{width:min(100%,270px);margin:auto;display:block}
+.dk-car g rect{fill:#fbfffe;stroke:#6a918a}
+.dk-car g{cursor:pointer}
+.dk-car text{text-anchor:middle;font-size:10px;font-weight:700;fill:#132d37;pointer-events:none}
+.dk-car g:hover rect,.dk-car g:focus rect{fill:#a0f4d1}
+.dk-car .marked rect{fill:#ffcb8b}
+.dk-defect{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding-block:10px;border-top:1px solid var(--line)}
+.dk-defect label:nth-child(3){grid-column:1/-1}
+.dk-sign{display:block;touch-action:none;border:1px dashed #819ba0;background:#fff;border-radius:10px;margin-top:6px;width:100%;cursor:crosshair}
+.dk-views .dk-chips{margin:10px 0}
+.dk-views .soft{background:var(--canvas);border:1px solid var(--line);color:var(--ink)}
+.dk-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:10px;text-align:center;font-size:.8rem}
+.dk-calendar button{color:var(--ink);background:var(--canvas);border:1px solid transparent;padding:6px 0;min-height:52px;cursor:pointer;font-weight:700}
+.dk-calendar small{display:block;color:var(--blue);font-size:.72rem}
+.dk-calendar .current,.dk-calendar button:hover{border-color:var(--blue)}
+.dk-calendar .away{background:#ffecca;color:#643418}.dk-calendar .other{opacity:.6}
+
+.dk-proof svg{background:white;max-width:100%}
+.dk-key,.dk-print{overflow-wrap:anywhere}
+.dk-print header{border-bottom:3px solid #166652;margin-bottom:22px;padding-bottom:18px}
+.dk-print figure{display:inline-block;width:40%;margin:2%;break-inside:avoid}
+.dk-print img{max-width:100%}
+#desk-pending{margin-bottom:10px}
+@media(max-width:1060px){.dk-cols{grid-template-columns:1fr}.dk-tabs button{padding-inline:10px}}
+@media(max-width:650px){
+  .dk-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .dk-metrics div{padding:12px}.dk-metrics strong{font-size:1.35rem}
+  .dk-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+  .dk-tabs button{padding:10px 2px;font-size:.84rem}
+  .dk-hero{padding:18px 15px}.dk-hero form button{font-size:.8rem;padding:12px 9px}
+  .dk-hero form input{font-size:1rem;padding:7px}
+  .dk-chips .soft{font-size:.77rem;padding:7px 10px}
+  .dk-stack{gap:12px}
+  .dk-item,.dk-panel>header,.dk-empty,.dk-panel>.form,.dk-panel>details{padding:14px}
+  .dk-pair{gap:7px;padding:2px}
+  .dk-pair .proof-card{padding:8px}
+  .dk-pair .proof-card h3{font-size:.84rem}
+  .driver-app .side .nav{padding-inline:3px;min-width:0}
+}
+@media screen{
+  :root[data-theme=dark]{color-scheme:dark;--ink:#e5f0ee;--muted:#b0c6c9;--line:#355156;--canvas:#0d2026;--paper:#162e35;--blue:#69d9b9;--positive:#9de8ca;color:var(--ink)}
+  [data-theme=dark] :is(body,.app,.main,.wrap,.board-meta){background:var(--canvas);color:var(--ink)}
+  [data-theme=dark] :is(.top,.card,.panel,.panelhead,.measure,.board,.board-tools,.dk-panel,dialog,dialog>.panelhead,table,td,th,.driver-stop,.driver-app .side,.open-record,.setting-copy,.proof-card,.switcher,.agenda button,.agenda h3,.dk-connect,.job-addresses>div,.event,.vehicle-info){background:var(--paper);color:var(--ink);border-color:var(--line)}
+  [data-theme=dark] :is(.soft,.all-jobs,.switcher button,.driver-app .side .nav){background:#213f45;color:#b3f5de;border-color:var(--line)}
+  [data-theme=dark] .chat{background:var(--canvas)}
+  [data-theme=dark] :is(.inbox-item,.msg,.job-changes li,.activity-tabs button){background:#203c43;color:var(--ink);border-color:var(--line)}
+  [data-theme=dark] :is(.inbox-item[aria-current],.msg.mine){background:#164b44;color:#f1fffa;--muted:#c0e6de;border-color:#54bda4}
+  [data-theme=dark] .inbox-item:is(:hover,:focus-visible){border-color:#9bf0cd}
+  [data-theme=dark] .actions:is(.inbox-sections,.activity-tabs) button[aria-pressed=true]{background:#9bf0cd;color:#15373a;border-color:#9bf0cd}
+  [data-theme=dark] .primary,[data-theme=dark] .action-link.primary{background:#17725f;color:white}
+  [data-theme=dark] :is(.link,.icon-btn,.review-bell,.crumb strong,.driver-stop-time,.dk-hint,.driver-safety button){color:#90e5ca}
+  [data-theme=dark] :is(input,select,textarea){background-color:#10272e;color:var(--ink);border-color:#49646b}
+  [data-theme=dark] .dk-hero form input{color:#163b40;background:white}
+  [data-theme=dark] .dk-chips .soft{background:#204849;color:white}
+  [data-theme=dark] .dk-warning small{color:#ffce90}
+  [data-theme=dark] .measure[aria-pressed=true]{border-color:#6cdabc}
+  [data-theme=dark] .driver-app .side .nav[aria-current]{background:#9bf0cd;color:#15373a}
+}
+@media print{
+  body:has(.dk-print)>:not(dialog),dialog:has(.dk-print)>:not(.dk-print){display:none!important}
+  body:has(.dk-print),dialog:has(.dk-print){display:block!important;overflow:visible!important;position:static!important;max-height:none!important;height:auto!important;max-width:none;width:100%;margin:0;box-shadow:none;background:white;color:#102e39}
+  dialog::backdrop{background:transparent}
+}

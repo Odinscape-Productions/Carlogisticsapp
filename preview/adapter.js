@@ -72,6 +72,7 @@
     state.payRates??={office:[{kind:'hourly',hourlyPence:1450,from:'2020-01-01',by:'Sample rates'}],
       jamie:[{kind:'mileage',firstMiles:20,basePence:2400,extraPence:105,from:'2020-01-01',by:'Sample rates'}],
       taylor:[{kind:'mileage',firstMiles:20,basePence:2400,extraPence:105,from:'2020-01-01',by:'Sample rates'}]};
+    state.desk??={plans:[{job:'RL-1045',revision:0,mode:'Train + walk',minutes:125,fare:1840,note:'Sample allowance from Leeds to Hull. Check live services.'}],invoices:[{uid:'bill1',ref:'INV-1001',job:'RL-1044',plate:'TRN-294',route:'Wakefield → Rothwell',pence:9500,client:'Calder Fleet Remarketing',at:scenarioAt-86400000,due:payDay(scenarioAt+7*86400000),status:'Issued'}],expenses:[{uid:'expense1',job:'RL-1044',actor:'taylor',kind:'Train',pence:830,status:'Approved',at:scenarioAt-86400000}]};
     for(const job of state.jobs){
       addSampleRoute(job);
       const active=liveSites.get(job.id);
@@ -111,7 +112,12 @@
     if(path==='/api/state'){
       if(reviewClock(workspace,Date.now()).changed)persist(workspace);
       const presence=Object.fromEntries(Object.entries(workspace.presence).map(([id,value])=>[id,{last:value.last,active:value.active&&Date.now()-value.last<STALE}]));
-      return {...viewFor(mapWorkspace(workspace),current,presence),previewOnly:true,pushKey:null};
+      return {...viewFor(mapWorkspace(workspace),current,presence),desk:deskView(mapWorkspace(workspace),current),features:{},previewOnly:true,pushKey:null};
+    }
+    if(path==='/api/receipt'){
+      const row=workspace.desk.expenses?.find(x=>x.uid===input.id);
+      requireThat(row&&(office(current)||row.actor===current.id),'Receipt unavailable.',404);
+      return {receipt:row.receipt};
     }
     if(path==='/api/activity'){
       requireThat(current.role==='owner','Owner access required.',403);
@@ -152,14 +158,15 @@
     }
     requireThat(path==='/api/action','Unavailable in the preview.',404);
     if(['job','step','escalate-review','review-work-flag','review-question','review-decision'].includes(input.action))rememberOverdueReviews(workspace,Date.now());
-    if(typeof input.action==='string'&&input.action.startsWith('pay-'))applyPayAction(workspace,current,input,Date.now());
+    if(input.action.startsWith('desk-'))deskAction(workspace,current,input);
+    else if(typeof input.action==='string'&&input.action.startsWith('pay-'))applyPayAction(workspace,current,input,Date.now());
     else if(input.action==='presence')workspace.presence[current.id]={active:!input.closed,last:Date.now()};
     else if(input.action==='photo'){
       const job=allowedJob(workspace,current,input.id);
       const format=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(input.data);
       requireThat(!office(current)&&format&&['Collection','Delivery'].includes(input.stage)&&job.photos.length<20,'Use a JPEG, PNG or WebP handover photo.',400);
       const at=Date.now(),id=crypto.randomUUID();
-      job.photos.push({id,stage:input.stage,extension:format[1],data:input.data,at,actorId:current.id});
+      job.photos.push({id,zone:inspectFields(input),stage:input.stage,extension:format[1],data:input.data,at,actorId:current.id});
       clearCompletedWarning(workspace,job,current,current,at);
       logEvent(workspace,current,'Attached '+input.stage.toLowerCase()+' photo',job.id,at,{detail:{photoId:id}});
     }else if(input.action==='staff'){
